@@ -30,7 +30,7 @@ plt.rcParams.update({"font.family": "serif", "font.serif": ["STIX Two Text", "ST
 # categorical slots in fixed order; the EKFs are greys so the learned methods carry the colour
 STYLE = {
     "pretrained": dict(color="#257de0", marker="o", ls="-", label="Pretrained, 835k (2000 cells)"),
-    "gru_head": dict(color="#f47230", marker="s", ls="-", label="Pretrained GRU head, 19k"),
+    "gru_head": dict(color="#f47230", marker="s", ls="-", label="Pretrained, 19k"),
     "scratch": dict(color="#00b894", marker="^", ls="-", label="From scratch, 835k"),
     "fnn": dict(color="#f2a600", marker="D", ls="-", label="FNN (Vidal et al.)"),
     "ekf_tsched": dict(color="#333333", marker="v", ls="--", label="EKF, 1-RC scheduled"),
