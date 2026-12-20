@@ -1,0 +1,26 @@
+venv/
+data/
+__pycache__/
+
+# results: keep the tables and figures, not checkpoints, locks or logs
+results/**/*.pt
+results/**/*.pth
+results/**/*.npy
+results/**/*.npz
+results/**/*.lock
+results/**/*.log
+results/remote_logs/
+
+# LaTeX build files
+paper/*.aux
+paper/*.log
+paper/*.out
+
+# working notes kept local
+code-plan.md
+soc-backbone-viability.md
+literature-review.md
+panasonic-preregistration.md
+reviews/
+docs/
+results/**/lock

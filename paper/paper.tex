@@ -1,0 +1,332 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,margin=0.75in,columnsep=0.28in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue!50!black]{hyperref}
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.1ex plus .4ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{0.9ex plus .3ex}{0.4ex}
+\setlist{nosep,leftmargin=1.2em}
+\definecolor{cpre}{HTML}{257DE0}
+\definecolor{cgru}{HTML}{F47230}
+\definecolor{cgrey}{HTML}{666666}
+
+\newcommand{\soc}{\mathrm{SoC}}
+\newcommand{\pp}{~points}
+
+\title{\vspace{-1.2em}\Large\bfseries Pretraining a battery state-of-charge observer on simulated cells:\\ how much real data does it save, and is it worth it?}
+\author{Joseph DiPietro\\\small Self-published technical report, December 2026}
+\date{}
+
+\begin{document}
+\twocolumn[
+\maketitle
+\vspace{-2.5em}
+\begin{center}
+\begin{minipage}{0.88\textwidth}
+\small
+\textbf{Abstract.} A battery management system has to estimate state of charge (SoC) from voltage, current and temperature alone. Model-based filters need a characterization campaign for every new cell, and neural estimators usually need tens of hours of labelled drive data. We test whether pretraining a learned observer on thousands of simulated cells cuts the real data a new cell needs. The observer keeps coulomb counting and the cell's open-circuit voltage (OCV) curve, and a network adds a bounded correction every 10\,s. We pretrain it on 2000 randomized PyBaMM cells, fine-tune on 1, 2, 4 or 8 real drive files, and score it on two public cells (LG HG2 and Panasonic 18650PF) with held-out temperatures and drive cycles, starts up to 20 points wrong, and realistic sensor errors. With one or two real files, the pretrained 835k-parameter model has a half to a third of the error of the same model trained only on real data, on both cells and across three pretraining seeds. Against an extended Kalman filter (EKF) given the same files and a C/20 OCV test, it is level at 2 to 4 files and ahead at 8 (1.27\% against 2.00\% RMSE on HG2, 1.95\% against 3.88\% on Panasonic). A 19k-parameter recurrent model pretrained the same way has the lowest one-file error we measured (2.36\% and 4.52\%, three pretraining seeds), though on Panasonic its lead over the EKF is not significant. Under a fixed training budget, gains show no clear improvement beyond about 2000 simulated cells (one seed each above that), and the large model costs about 1000 times the EKF's arithmetic. On the second cell, two of three pre-registered criteria failed with the first, smaller pretraining run; the stronger results above were found afterwards. Simulation pretraining substantially reduces the data cost of learned estimators. It does not remove the OCV test, and it beats careful model-based filtering only modestly.
+\end{minipage}
+\end{center}
+\vspace{1.0em}
+]
+
+\section{Introduction}
+
+State of charge is the fraction of a cell's usable charge that remains. It drives an electric vehicle's range display and the limits a battery management system (BMS) places on charging and discharging, so an error of a few percentage points (``points'' below) either strands a driver or wastes capacity. It cannot be measured directly. A BMS infers it from terminal voltage, current and temperature, all of which carry sensor errors.
+
+The two standard approaches each carry a cost that recurs for every new cell. Model-based estimators, usually an extended Kalman filter (EKF) wrapped around an equivalent-circuit model, need the cell's open-circuit voltage (OCV) curve and resistances fitted at several temperatures, which takes weeks of lab testing per cell design \cite{plett2004}. Neural estimators skip the circuit model but are typically trained on most of a dataset, tens of hours of labelled drive cycles from the same cell \cite{chemali2018lstm,chemali2018dnn,vidal2020}.
+
+Simulators are cheap by comparison. A physics model generated our 2000 randomized cells, each with different resistances, diffusion rates and thermal behaviour, in 16 minutes on 12 CPU cores. This report asks a narrow question. If a learned SoC observer is first pretrained on many simulated cells, how few real drive files does it need to match or beat a well-tuned EKF, and what does it cost to run?
+
+We answer it on two public cells under one protocol, against baselines strong enough for the comparison to mean something. The contributions are a learning curve from 1 to all real files for simulation-pretrained, from-scratch, published feedforward and EKF estimators, all scored on identical held-out inputs with wrong starts and sensor errors; controls that show where the benefit comes from (pretraining seeds, 200 to 10{,}000 simulated cells, the simulator's prior, six chemistries, model size and architecture); and a cost comparison against the filters a BMS runs today. The second cell was pre-registered before it was scored, and we report where it failed.
+
+\section{Background and related work}
+
+\textbf{Coulomb counting and OCV.} Integrating current gives the change in SoC exactly, if the current sensor and capacity are exact. In practice a small current offset and a capacity error make the count drift, and it cannot recover from a wrong starting value. The OCV curve ties SoC to the voltage a cell shows at rest. It is usually measured with a C/20 test, a 20-hour discharge and a 20-hour charge, which take days per temperature. Under load the terminal voltage departs from OCV by resistive and diffusion losses (overpotentials) that change with temperature and age, which makes voltage alone a noisy guide.
+
+\textbf{Model-based filters.} An EKF combines the two \cite{plett2004}. It runs a coulomb count, predicts terminal voltage through an equivalent-circuit model (OCV plus a series resistance and one or two resistor-capacitor, or RC, branches for slower voltage relaxation), and corrects SoC in proportion to the voltage error. Its accuracy depends on that circuit, which is fitted per cell and per temperature. At room temperature, a hysteresis state helps most for LFP and NCA cells, while a second RC branch adds little \cite{tran2021}.
+
+\textbf{Learned estimators.} Recurrent, feedforward and transformer networks trained on the Panasonic and LG datasets report errors near 1\% \cite{chemali2018lstm,chemali2018dnn,vidal2020,hannan2021}. Those numbers usually come from training on most of each dataset, starting at the true SoC and using clean sensors, so they measure an easier task than ours. Under harder conditions, Duan et al.\ report 1.18 to 1.38\% RMSE on HG2 with a hybrid circuit and network model \cite{duan2026}, and CEDRNet learns a residual on the coulomb count that reaches under 1.9\% mean absolute error on HG2 without HG2 training data \cite{hu2026}. Neither uses our metric, so these are context rather than comparisons.
+
+\textbf{Transfer and simulation pretraining.} Transfer between cells is known to cut the real data needed \cite{vidal2019,bhattacharjee2021,ozarslan2025}; Bhattacharjee et al.\ transfer between the two cells used here \cite{bhattacharjee2021}. Training on model-generated data has also been tried, with a model calibrated to the target cell \cite{chianese2025} and with synthetic data from electrochemical models of several cells, transferred to a new cell \cite{evs35}. Druzhinin finds that a 0.2M-parameter GRU ties a 4-billion-parameter language-model adapter, and that most remaining error is an initial-condition offset \cite{druzhinin2026}. KalmanNet replaces the Kalman gain with a recurrent network \cite{revach2022} and has been applied to SoC \cite{naseri2024}. Our observer belongs to that family of learned filters.
+
+We found no prior work doing the combination tested here: thousands of randomized simulated cells, a learning curve down to one real file on both public cells, and EKFs fitted on the same files, all under one protocol with wrong starts and sensor errors. We make no claim to be first with simulation pretraining or learned filters as ideas.
+
+\section{Methods}
+
+\subsection{The observer}
+
+The observer (Fig.~\ref{fig:model}) works in 10\,s steps. With SoC as a fraction and current positive on discharge, step $k$ is
+\begin{equation}
+\soc_k = \soc_{k-1} - \frac{1}{3600\,Q}\int_{t_{k-1}}^{t_k} I\,dt + \delta_{\max}\tanh(g_k),
+\label{eq:observer}
+\end{equation}
+where $Q$ is the capacity in Ah (with the BMS's capacity error), $t$ is in seconds, $\delta_{\max}=0.02$ and $g_k$ is the network's output. The correction can move SoC by at most 2 points per step, so clearing a 20-point start takes at least 100\,s. Between steps SoC follows the coulomb count at 1\,Hz. With the network's last layer at zero the observer is exactly a coulomb counter, and whatever the network outputs, the estimate cannot jump.
+
+$g_k$ comes from two parts. An encoder sees 1\,Hz voltage, current and temperature grouped into 10\,s tokens (30 numbers each) and runs a causal transformer (it sees only past data; 128 wide, 4 layers, 4 heads) whose attention reaches back 60 tokens, or 10 minutes, with ALiBi distance penalties \cite{press2022} in place of position embeddings. A GRU head (a gated recurrent unit, 64 units) then takes the encoder's output with the previous estimate, the voltage residual $V_k - \mathrm{OCV}(\soc_{k-1})$ and the OCV slope at that estimate. The recurrent head carries memory beyond the 10-minute window and lets the observer tell a voltage error that has persisted, which suggests a wrong SoC, from a transient one. The model has 835k parameters. A small variant drops the transformer and feeds the raw tokens straight to the GRU head (19k parameters).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize, >={Stealth[length=1.6mm]},
+  box/.style={draw=black!60, rounded corners=1.5pt, align=center, inner sep=2.5pt, minimum height=5.6mm, fill=white},
+  hl/.style={box, fill=cpre!10, draw=cpre!80},
+  lab/.style={font=\scriptsize\itshape, text=black!60}]
+\node[box] (sim) {2000 simulated cells\\PyBaMM SPMe, randomized};
+\node[box, right=3.2mm of sim] (pre) {Pretrain\\6000 steps};
+\node[box, right=3.2mm of pre] (ft) {Fine-tune on\\1--8 real files};
+\node[box, right=3.2mm of ft] (dep) {Run on its\\held-out drives};
+\draw[->] (sim) -- (pre); \draw[->] (pre) -- (ft); \draw[->] (ft) -- (dep);
+\node[lab, above=0.5mm of sim.north west, anchor=south west] {(a) training pipeline};
+\node[box, below=9mm of sim.south west, anchor=north west] (x) {$V, I, T$\\1\,Hz};
+\node[box, right=3mm of x] (tok) {10\,s\\tokens};
+\node[hl, right=3mm of tok] (enc) {causal transformer\\60-token window};
+\node[hl, right=3mm of enc] (head) {GRU head};
+\node[box, right=3mm of head] (tanh) {$\delta_{\max}\tanh(g)$};
+\draw[->] (x) -- (tok); \draw[->] (tok) -- (enc); \draw[->] (enc) -- node[above]{$h_k$} (head); \draw[->] (head) -- (tanh);
+\node[box, below=6mm of head] (feat) {$\soc_{k-1}$, $V-\mathrm{OCV}$,\\ OCV slope};
+\draw[->] (feat) -- (head);
+\node[box, left=3mm of feat] (ocv) {C/20 OCV\\table};
+\draw[->] (ocv) -- (feat);
+\node[draw=black!60, circle, inner sep=1pt, below=6mm of tanh] (sum) {$+$};
+\draw[->] (tanh) -- (sum);
+\node[box, below=3.5mm of sum] (cc) {coulomb count\\over 10\,s};
+\draw[->] (cc) -- (sum);
+\node[box, right=3mm of sum] (out) {$\soc_k$};
+\draw[->] (sum) -- (out);
+\draw[->, dashed, black!60] (out.east) -- ++(2.5mm,0) |- ($(feat.south |- cc.south)+(0,-3mm)$) node[pos=0.75, below, lab]{next step} -- (feat.south);
+\node[lab, above=0.5mm of x.north west, anchor=south west] {(b) one step of the observer};
+\end{tikzpicture}
+\caption{(a) The model is pretrained once on simulated cells, then fine-tuned on a few real drive files from the target cell. (b) Each 10\,s step adds a coulomb count and a bounded correction. Shaded blocks hold the learned weights; both are pretrained and fine-tuned. The 19k-parameter variant removes the transformer.}
+\label{fig:model}
+\end{figure}
+
+\subsection{Simulated pretraining data}
+
+Each simulated cell is a randomized copy of PyBaMM's Chen2020 NMC811 parameter set \cite{pybamm,chen2020}, run with the single-particle model with electrolyte (SPMe), a simplified physics model of lithium diffusion, and a lumped thermal model. We randomize capacity ($\pm$10\%), solid diffusivity and reaction rates ($\times$1 to $\times$10), electrolyte transport ($\times$1 to $\times$3), their activation energies, contact resistance, both electrode OCV curves (small stretch and shift), a 0 to 20\,mV hysteresis and the heat-transfer coefficient. The multipliers are shifted above 1 because the unmodified Chen2020 cell is an energy cell with about 1.5 times HG2's resistance; Section~\ref{sec:where} tests whether that shift matters. Each cell drives five one-hour profiles at ambient temperatures from $-20$ to 45\,\textdegree C, starting from 30 to 100\% SoC. Profiles mix segments of standard EPA drive cycles (UDDS city, HWFET highway, LA92 urban) through a vehicle power model with pulse trains and rests. The aggressive US06 cycle is left out of the simulator, so pretraining never sees it, though the real pool's mixed cycles contain US06 segments. Of 10{,}000 attempted runs, 8225 are usable; the rest hit the 2.8\,V cutoff within 20 minutes, mostly cold runs from low starting SoC. Every tenth cell is held out for validation.
+
+\subsection{Real cells and protocol}
+
+\textbf{Cells.} The LG HG2 (3\,Ah, NMC) and Panasonic 18650PF (2.9\,Ah, NCA) datasets from Kollmeyer's lab \cite{hg2data,panadata} hold drive cycles at six ambient temperatures from $-20$ to 40\,\textdegree C (HG2) and five from $-20$ to 25\,\textdegree C (Panasonic). The test set was fixed before any result: every 0\,\textdegree C file plus US06 at the other temperatures, 16 files on HG2 and 13 on Panasonic. The other 48 and 33 files (a median of 2 hours each, 96 and 81 hours in all) form the pool from which 1, 2, 4 or 8 training files are drawn, five independent draws per budget.
+
+\textbf{Conditions.} Every test file gets production-like sensor errors held fixed over the file: current gain $\pm$1\%, current offset up to 20\,mA per Ah, 2\,mV voltage noise with 1\,mV rounding, a $\pm$2\,\textdegree C temperature offset and a $\pm$5\% capacity error. Estimation starts where the true SoC first reaches 80\% (so a start 20 points high stays below 100\%), from the true value and from starts 20 points high and low. Earlier data in the file is available as history: the 835k model's attention reaches back into it and the scheduled EKFs start their RC voltages from the earlier current, while the GRU head starts from zero. Every method sees identical corrupted inputs.
+
+\textbf{Metric.} The headline number is SoC root-mean-square error (RMSE) after the first 20 minutes, averaged over the three starts and five draws. Skipping the first 20 minutes stops a method from being charged for the starting error it was handed, and leaves a median of about an hour per test file. We report the first 20 minutes separately. Intervals in the text are 95\% paired bootstraps that resample test files and file draws, with pretraining seeds averaged first.
+
+\textbf{What every method gets.} All methods use the same C/20 OCV tables: six temperatures on HG2, and only 25\,\textdegree C on Panasonic, the dataset's only C/20 test.
+
+\subsection{Baselines}
+
+\textbf{EKFs.} We scored four, all with a current-bias state: a fixed-circuit 1-RC filter, a 1-RC filter whose circuit and OCV table follow measured cell temperature, a variant keyed on mean cell temperature with a fitted activation energy, and a 2-RC filter (slow branch 60 to 3000\,s) scheduled like the second. The fixed-circuit and activation-energy filters were never the best and are not tabulated. Circuits are fitted on the same clean drawn files the networks see. Noise settings are grid-searched once per cell on the headline metric, using two profiles from the whole pool (UDDS and Mixed1 on HG2, UDDS and Cycle~1 on Panasonic), more data than the drawn files. We report whichever scheduled filter (1-RC or 2-RC) is better for each cell and budget. Both choices favour the EKF.
+
+\textbf{FNN.} The feedforward network published with HG2 \cite{vidal2020}, trained on the same draws with the same sensor-error model. It needs no starting SoC.
+
+\textbf{From scratch.} The same 835k and 19k models trained only on the drawn real files.
+
+\subsection{Training}
+
+Pretraining runs 6000 steps of AdamW (learning rate $3{\times}10^{-4}$, weight decay 0.01, batch 128) on random 40-minute windows. Inputs get fresh sensor errors every step, and the starting estimate is perturbed by up to $\pm$30 points. The loss is the per-second squared SoC error, plus 0.1 times the maximum error over the last two thirds of each window (the first third is left for recovering from the perturbed start) and a small penalty on the correction size. Fine-tuning and from-scratch training use the same windows, loss and sensor errors on the drawn real files. The pretrained model gets 500 steps at $10^{-4}$, from scratch 1500 steps at $3{\times}10^{-4}$, and the final weights are used, since one file leaves nothing to early-stop on. The small models use higher rates: $10^{-3}$ for pretraining and from scratch, $3{\times}10^{-4}$ for fine-tuning. Laptop GPU and MI300X runs of the same fine-tunes agree within 0.14 points. The second and third 19k pretraining seeds were trained on a regenerated copy of the 2000-cell set (the same cells; 8224 of the original 8225 runs). Rerunning the first seed on that copy behaved like a new seed: within 0.3 points of the original at every HG2 budget, but 0.31 to 0.65 points worse on Panasonic (significant at 2 and 4 files), about the gap between the original and the second seed. Using it in place of the first seed would raise the one-file Panasonic mean from 4.52 to 4.71\%.
+
+\section{Results}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_curves.pdf}
+\caption{SoC RMSE after the first 20 minutes against the number of real drive files, on corrupted inputs with starts at the true value and $\pm$20 points. Both axes are logarithmic. Both pretrained lines average three pretraining seeds (2000 cells). Bars are 95\% bootstrap intervals over test files, with the five draws averaged; the paired intervals in the text also resample draws. EKFs (grey, open markers) use circuits fitted on the same files.}
+\label{fig:curves}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\small
+\caption{SoC RMSE after 20 minutes (\%), corrupted inputs, averaged over three starts and five file draws. Bold marks the lowest point estimate in each row, not a significant win. The EKF column names the better of the 1-RC and 2-RC scheduled filters. Both pretrained columns average three pretraining seeds. The 19k scratch column is the small model trained only on the drawn files. $^\dagger$The ``all'' row uses a 200-cell backbone (one pretraining seed), the only one fine-tuned on every pool file.}
+\label{tab:main}
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{llccccccc}
+\toprule
+Cell & Real files & Coulomb count & Best EKF & FNN \cite{vidal2020} & Scratch, 835k & Pretrained, 835k & Scratch, 19k & Pretrained, 19k \\
+\midrule
+\multirow{6}{*}{LG HG2} & 0 (zero-shot) & 13.8 & -- & -- & -- & 3.11 & -- & 2.69 \\
+ & 1 & & 7.49 (1-RC) & 8.87 & 9.14 & 3.36 & 7.32 & \textbf{2.36} \\
+ & 2 & & \textbf{2.17} (1-RC) & 6.72 & 8.07 & 2.54 & 6.33 & 2.24 \\
+ & 4 & & 1.89 (1-RC) & 4.87 & 3.33 & \textbf{1.45} & 3.05 & 1.72 \\
+ & 8 & & 2.00 (2-RC) & 2.54 & 1.90 & \textbf{1.27} & 1.77 & 1.75 \\
+ & all 48 & & 1.80 (1-RC) & 2.07 & 1.15 & \textbf{0.89}$^\dagger$ & -- & -- \\
+\midrule
+\multirow{6}{*}{Panasonic} & 0 (zero-shot) & 13.7 & -- & -- & -- & 10.93 & -- & 8.76 \\
+ & 1 & & 6.27 (2-RC) & 9.31 & 14.30 & 7.21 & 11.47 & \textbf{4.52} \\
+ & 2 & & 3.82 (2-RC) & 8.43 & 8.41 & \textbf{3.66} & 8.37 & 4.24 \\
+ & 4 & & 3.10 (2-RC) & 3.89 & 4.81 & \textbf{2.71} & 3.79 & 3.30 \\
+ & 8 & & 3.88 (2-RC) & 3.86 & 3.40 & \textbf{1.95} & 2.38 & 3.20 \\
+ & all 33 & & 3.01 (2-RC) & 2.23 & \textbf{1.67} & 1.86$^\dagger$ & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Learning curve}
+
+Figure~\ref{fig:curves} and Table~\ref{tab:main} carry the main result. Differences below are the first-named method minus the second, in points, with 95\% intervals; negative means the first is better.
+
+\textbf{Pretraining against real data alone.} With one file, the pretrained 835k model has a third to a half of the from-scratch error: $-5.78$ ($-10.36$ to $-2.78$) on HG2 and $-7.10$ ($-11.85$ to $-4.03$) on Panasonic. The gap narrows with more data but is still clear at 8 files ($-0.63$ and $-1.44$). The pretrained model also beats the published FNN at every budget on HG2 and at 2, 4 and 8 files on Panasonic. With every pool file the benefit shrinks to $-0.26$ on HG2 ($-0.43$ to $-0.10$) and disappears on Panasonic ($+0.20$, $-0.24$ to $0.70$). On HG2, one file of fine-tuning does not improve on the zero-shot model (3.36\% against 3.11\%), so there the one-file gain over scratch comes from pretraining alone; on Panasonic one file cuts zero-shot error from 10.93\% to 7.21\%.
+
+\textbf{Against a tuned EKF.} With one HG2 file the pretrained model's lead over the scheduled EKF ($-4.13$, $-13.27$ to $0.72$) rests on one draw where the EKF's circuit fit failed (24.4\%); in the other four draws the EKF scored 2.5 to 3.8\%. At 2 and 4 HG2 files the two are level ($+0.38$, $-0.54$ to 1.26; $-0.44$, $-1.06$ to 0.20), and on Panasonic the 2-RC EKF is level with the pretrained model at 1 to 4 files ($+0.93$, $-1.04$ to $3.58$ at one file). At 8 files the pretrained model is ahead on both cells: $-0.73$ ($-1.34$ to $-0.19$) on HG2 and $-1.92$ ($-4.31$ to $-0.59$) on Panasonic. The fixed-circuit EKF common in neural-network papers is far weaker (3.35\% at 2 HG2 files, 6.81\% at 8 Panasonic files). Both scheduled EKFs get worse from 4 to 8 files on one cell each. About two thirds of that loss is on the two cold US06 test files ($-20$ and $-10$\,\textdegree C) per cell, where the EKF's error rises from 3.4 to 5.9\% on HG2 and from 4.8 to 8.4\% on Panasonic; the other files lose 0.2 to 0.3 points. At 8 files every draw holds a cold drive file, so these test files always get a circuit fitted directly at their temperature on gentler cold cycles. Those circuits fit the test voltage no worse than at smaller budgets (140\,mV on HG2 at 8 files, the best of any budget), so we reran both filters from the true start and split their error. Integrating the current contributes at most 1.8 points on these files, nearly the same at every budget; the rest comes from voltage corrections, so what matters is the shape of the circuit's voltage residual at the true SoC, not its size. On HG2 the circuits fitted on the other $-20$\,\textdegree C drives (mixed cycles, LA92, UDDS, HWFET) under-predict the sag under US06 load: the residual falls by 41 to 62\,m$\Omega$ times the current. The filter reads the extra sag as missing charge and, at 8 files, ends low on all five $-20$\,\textdegree C runs, by 4.6 to 8.9 points. Drawing one to five $-20$\,\textdegree C files makes no difference, so it is a mismatch between drive types rather than fitting noise. The residual's load and zero-current parts explain about half the spread in the signed error across HG2's US06 runs. On Panasonic the same two parts explain 92\% of it on the cold files, mostly through the offset at zero current. There the 8-file loss is mostly one draw whose $-20$\,\textdegree C circuit leaves a 0.22\,V offset and puts the filter 27 points high; without it the cold files score 5.8\% against 4.7\% at 4 files. We have not traced that offset; the circuit's slow branch and the single 25\,\textdegree C OCV table are candidates. The pretrained model improves on the same files (2.9 to 1.3\%, 4.8 to 2.1\%), and without them it still leads at 8 files by 0.5 and 1.1 points.
+
+\textbf{The small model.} Averaged over three pretraining seeds, the pretrained 19k GRU head has the lowest one-file error on both cells. On HG2 it beats the best EKF by 5.13 points ($-13.84$ to $-0.62$, widened by the failed EKF draw; without that draw 2.07 against 3.28\%) and the 835k model by 0.99 ($-2.01$ to $-0.04$). On Panasonic it beats the 835k model by 2.68 ($-4.62$ to $-1.07$), but its lead over the 2-RC EKF ($-1.75$, $-4.18$ to 0.35) is not significant. The pretraining seed matters most there: the three seeds score 3.68, 4.94 and 4.95\% at one Panasonic file. Pretraining is worth 5.0 and 7.0 points to it at one file but nothing by 8 files, where on Panasonic its from-scratch version is better (2.38\% against 3.20\%; $+0.82$, 0.30 to 1.39). At 8 files the 835k model is 0.48 and 1.25 points better than it.
+
+\textbf{The first 20 minutes.} Table~\ref{tab:start} scores the part of each run the headline metric skips. From a start 20 points off, the pretrained observers cut the first 20 minutes' error to 4 to 7 points, below the best EKF in every case. The FNN, which ignores the starting value, does better still at 8 files. After the 20 minutes the pretrained models carry no measurable starting error: their error from starts 20 points off is within 0.2 points of their error from the true start at every budget, while the scheduled EKFs keep up to 1.2 points more from a wrong start. In the file of Fig.~\ref{fig:trace} the pretrained models clear the starting error in about five minutes, faster than typical.
+
+\textbf{Sensor errors.} With every sensor error halved or doubled, the pretrained models moved by at most 0.14 points (835k) and 0.30 (19k) at 1 and 8 files on both cells, and the 835k model trained from scratch by 0.25, so the robustness comes from the observer and its noisy training more than from pretraining. The best EKF lost up to 0.61 points at 8 files and the FNN up to 0.47. In a separate test, a $\pm$5\,mV voltage offset, absent from training, moved the 8-file error of the 835k model by at most 0.16 points, the 19k model by 0.19, the best EKF by 0.26 and the other scheduled EKF by 0.30. On these sloped OCV curves 5\,mV is a small offset; on LFP it would not be.
+
+\begin{table}[t]
+\centering
+\small
+\caption{RMSE over the first 20 minutes (\%) from starts 20 points high and low, the part of each run Table~\ref{tab:main} skips. Pretrained rows average three pretraining seeds. Coulomb counting scores 20.0 on both cells.}
+\label{tab:start}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{LG HG2} & \multicolumn{2}{c}{Panasonic} \\
+Real files & 1 & 8 & 1 & 8 \\
+\midrule
+Pretrained, 835k & 5.0 & 3.9 & 7.1 & 4.3 \\
+Pretrained GRU, 19k & 4.5 & 4.1 & 5.6 & 4.6 \\
+Best EKF & 7.8 & 4.8 & 7.6 & 7.0 \\
+Scratch, 835k & 9.7 & 4.7 & 12.9 & 5.0 \\
+FNN \cite{vidal2020} & 7.7 & 2.6 & 7.8 & 3.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_trace.pdf}
+\caption{One HG2 test file (HWFET at 0\,\textdegree C, corrupted inputs), every method fitted on the same single training file (draw 0) and started 20 points high. RMSE after 20 minutes: GRU head (first pretraining seed) 2.09\%, pretrained 835k 2.51\%, EKF 4.85\%, from scratch 6.84\%, coulomb counting 17.7\%. The file was chosen because it ranks the methods as their means over this draw do. Its fast recovery is not typical (Table~\ref{tab:start}).}
+\label{fig:trace}
+\end{figure}
+
+\subsection{Where the benefit comes from}
+\label{sec:where}
+
+\textbf{Amount of simulated data.} Fig.~\ref{fig:scaling} varies the number of simulated cells, with every backbone trained for the same 6000 steps. From 200 to 2000 cells (three seeds each) error after fine-tuning falls on both cells, by 0.62 to 1.13 points at every Panasonic budget and by 0.21 to 0.66 at 2 to 8 HG2 files (at one HG2 file the interval crosses zero, and at no simulator size does one HG2 file improve on zero-shot). Beyond 2000 cells (one seed each) fine-tuned error stops improving, while zero-shot error keeps falling. Larger sets also get fewer passes per cell at a fixed step count, so this is not a clean test of data alone.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_scaling.pdf}
+\caption{SoC RMSE after 20 minutes against the number of simulated cells used for pretraining, with no real files (zero-shot), one and eight. Every backbone trains for 6000 steps. Filled markers average three pretraining seeds; open markers are one seed, and seeds differ by up to 1.9 points at one Panasonic file.}
+\label{fig:scaling}
+\end{figure}
+
+\textbf{The simulator's prior.} Centring the randomization on the unmodified Chen2020 cell, instead of shifting it toward HG2's resistance, matched or beat the shifted prior at every budget on both cells (one file: 2.73 against 3.52\% on HG2, 5.69 against 7.66\% on Panasonic; one seed). So the result does not seem to depend on tuning the simulator to the test cell.
+
+\textbf{Chemistry.} We also pretrained on 2000 cells spread over six PyBaMM chemistries (about 333 each, one seed). Including NCA cut zero-shot Panasonic error from 12.60 to 9.79\%, but the centred single-chemistry model did better still (8.35\%), and after fine-tuning the six-chemistry model was level with or worse than it. This tests variety at a fixed budget, not more data.
+
+\textbf{Architecture.} A 33k-parameter transformer, pretrained the same way (one seed), scores 2.74, 2.09, 1.36 and 1.36\% at 1 to 8 HG2 files, below the 835k model up to 4 files, but 5.09\% at one Panasonic file. Trained from scratch on 8 or more files, the transformer is not needed. The GRU head alone and a GRU encoder match it. An open-loop head, which adds a bounded offset to the coulomb count without feeding back its own estimate, is as good or better, and with every file it scores 0.95\% on HG2 and 1.24\% on Panasonic, the best Panasonic result we have. A 7-parameter linear observer is 5.2 to 6.4 points worse, so a network is needed, but the large one earns its size mainly through pretraining.
+
+\subsection{Pre-registered replication}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Panasonic criteria, written before scoring and judged with the first 200-cell backbone (pretrained minus comparison, points, 95\% interval; negative favours pretraining; ``f.'' is real files). The last column averages three 200-cell backbones, which the pre-registration committed to reporting.}
+\label{tab:prereg}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Criterion & First backbone & Three backbones \\
+\midrule
+Beats scratch, 1 f. & $-5.09$ ($-11.52$, 0.35) & $-6.24$ ($-13.10$, $-1.10$) \\
+Beats scratch, 2 f. & $-2.93$ ($-6.95$, 0.70) & $-3.66$ ($-7.70$, $-0.44$) \\
+Beats FNN, 1 f. & $-0.10$ ($-3.89$, 3.49) & $-1.22$ ($-4.71$, 1.79) \\
+Beats FNN, 2 f. & $-2.95$ ($-6.76$, 0.51) & $-3.67$ ($-7.23$, $-0.27$) \\
+Beats FNN, 4 f. & $-0.11$ ($-1.88$, 1.93) & $-0.46$ ($-1.96$, 1.20) \\
+Beats FNN, 8 f. & $-1.30$ ($-2.66$, 0.01) & $-1.26$ ($-2.47$, $-0.15$) \\
+Within 0.5 of EKF, 8 f. & $-1.13$ ($-2.04$, $-0.14$) & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Panasonic was locked as a second test before any model ran on it, because the HG2 test set had been looked at many times during development, which risks tuning design choices to it. Table~\ref{tab:prereg} gives the three criteria, judged as written with the first pretraining run (200 cells). Beating scratch at 1 and 2 files failed, and beating the FNN at every budget failed. Every point estimate favoured pretraining, but the intervals reached zero, and that backbone turned out to be the worst of three. Staying within 0.5 points of the temperature-scheduled 1-RC EKF fitted on every pool file (3.70\%) passed. The 2000-cell, three-seed and 19k results in this report came afterwards and are post hoc on Panasonic; HG2 results are exploratory.
+
+\subsection{Cost}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Compute cost. MAC/s is multiply-adds per second of data with the transformer's attention cache kept between steps; recomputing the 10-minute window each step would cost the 835k model 4.9M MAC/s. CPU time is per hour of data on one laptop thread (the EKF is a Python loop).}
+\label{tab:cost}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & Params & MAC/s & Weights & CPU ms/h \\
+\midrule
+Coulomb counting & 0 & 1 & 0 & 0.03 \\
+EKF, 1-RC & 7 & 88 & $<$1\,kB & 53 \\
+FNN \cite{vidal2020} & 3.5k & 3.4k & 14\,kB & 4 \\
+GRU head, 19k & 19k & 1.4k & 76\,kB & 68 \\
+Transformer, 835k & 835k & 87.6k & 3.3\,MB & 322 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 835k model needs about 1000 times the EKF's arithmetic and 3.3\,MB of float32 weights (Table~\ref{tab:cost}). Its arithmetic is a small load for an automotive microcontroller, but its weights are large for mid-range BMS chips; int8 storage would be 0.8\,MB, but we have not checked int8 accuracy. The 19k GRU head needs 16 times the EKF's arithmetic and 76\,kB.
+
+\section{Discussion}
+
+\textbf{Does it work?} For the problem it targets, yes. Pretraining on simulated cells makes a learned observer usable with one or two real drive files, where the same network trained only on real data has two to three times the error. That holds on two cells of different chemistry and three pretraining seeds, and a one-seed check suggests it does not need the simulator matched to the test cell, though the pre-registered second-cell test was weaker than this summary and the stronger evidence came after it.
+
+\textbf{Is it better than what a BMS runs today?} Only modestly. Given the same files and the same OCV test, a carefully built EKF ties the pretrained model at 2 to 4 files. The learned observer wins at 8 files by 0.7 to 1.9 points. With one file, where an EKF's circuit fit is fragile, the small model wins on HG2 (though in four of five draws the EKF was close) and leads within the noise on Panasonic. A fair baseline changes the story from ``learned beats physics'' to ``learned matches physics with little data and edges ahead with more''.
+
+\textbf{Does it solve the underlying problems?} Partly.
+\begin{itemize}
+\item \emph{Data cost of learned estimators:} substantially reduced. One or two files of about two hours replace the tens of hours earlier learned estimators train on, though reaching 1.3 to 2\% still takes about eight (some 16 hours).
+\item \emph{Characterization cost of model-based filters:} not solved. The observer still needs the cell's C/20 OCV curve, the same slow test an EKF needs. It removes the circuit fitting and noise tuning, not the lab work underneath.
+\item \emph{Wrong starts and sensor errors:} partly addressed. The coulomb-count backbone and bounded correction keep the estimate from jumping, and from 20-point starts the first 20 minutes' error is 4 to 7 points, below the EKF's at one file. Doubled sensor errors and, separately, a voltage offset cost the 835k model under 0.2 points. Starts beyond 20 points, multi-day drift and real sensor faults are untested, and there is no stability proof.
+\item \emph{New chemistries:} not solved without real data. Zero-shot transfer from the NMC simulator to the NCA cell fails, though one or two real NCA files recover much of it.
+\end{itemize}
+
+\textbf{Which model to use.} With one file, the pretrained 19k GRU head is the most accurate option and is cheap enough for a production BMS, though on Panasonic its lead over the EKF is within the noise. At two to four files a scheduled EKF is as good. With eight or more, the 835k model is best but expensive; distilling it is the obvious next step.
+
+\textbf{Limitations.} Panasonic results beyond the pre-registered criteria are post hoc, and HG2 results are exploratory. The 33k model, the centred prior, multi-chemistry and the 5000- and 10{,}000-cell backbones each rest on one pretraining seed. Only two cells were tested, both nickel-rich cylindrical cells; there is no LFP cell, whose flat OCV curve is the hard case (a small voltage error means a large SoC error), and no aging study. Test sets are small (16 and 13 files, 11 of HG2's at 0\,\textdegree C), and the intervals treat overlapping file draws as independent and ignore pretraining-seed spread. Apart from the doubled-error sweep and the voltage offset, test sensor errors follow the model used in training. Panasonic labels use the start-of-campaign capacity, and that cell lost about 0.5\,Ah over the campaign. The simulator randomizes around one NMC811 cell and drops runs that hit the cutoff early. The EKFs have no hysteresis state, which Tran et al.\ found helps NCA cells \cite{tran2021}, so the Panasonic EKF may be handicapped; there is no unscented Kalman filter, and the better EKF per budget is picked on test results. Part of the 8-file lead over the EKF comes from two cold, aggressive test files per cell. One result is unexplained: the 19k model beating the 835k model at one file, by 1.0 point on HG2 and 2.7 on Panasonic. Fine-tuning only the 835k model's head scores 7.61\% there, which points at the pretrained transformer's features, but this is untested.
+
+\section{Conclusion}
+
+Pretraining on 2000 randomized simulated cells cuts the real data a learned SoC observer needs from tens of hours to one or two drive files, on two public cells under wrong starts and sensor errors. Against a tuned EKF that uses the same files and OCV test, it ties at small budgets and wins modestly at eight files, and a 19k-parameter version had the lowest single-file error we measured on both cells. The method is most useful where a learned estimator is wanted and real data is scarce. It does not replace the OCV test, and it does not transfer across chemistries without real data. Code, configurations and every scored result are released with this report.
+
+\footnotesize
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+\setlength{\itemsep}{0pt}
+\bibitem{plett2004} G.~L. Plett, ``Extended Kalman filtering for battery management systems of LiPB-based HEV battery packs: Part 2. Modeling and identification; Part 3. State and parameter estimation,'' \emph{J. Power Sources}, vol.~134, pp.~262--292, 2004. \href{https://doi.org/10.1016/j.jpowsour.2004.02.032}{doi:10.1016/j.jpowsour.2004.02.032}, \href{https://doi.org/10.1016/j.jpowsour.2004.02.033}{.033}
+\bibitem{chemali2018lstm} E.~Chemali, P.~J. Kollmeyer, M.~Preindl, R.~Ahmed, A.~Emadi, ``Long short-term memory networks for accurate state-of-charge estimation of Li-ion batteries,'' \emph{IEEE Trans. Ind. Electron.}, vol.~65, no.~8, 2018. \href{https://doi.org/10.1109/TIE.2017.2787586}{doi:10.1109/TIE.2017.2787586}
+\bibitem{chemali2018dnn} E.~Chemali, P.~J. Kollmeyer, M.~Preindl, A.~Emadi, ``State-of-charge estimation of Li-ion batteries using deep neural networks: a machine learning approach,'' \emph{J. Power Sources}, vol.~400, 2018. \href{https://doi.org/10.1016/j.jpowsour.2018.06.104}{doi:10.1016/j.jpowsour.2018.06.104}
+\bibitem{vidal2020} C.~Vidal, P.~Kollmeyer, et~al., ``Robust xEV battery state-of-charge estimator design using a feedforward deep neural network,'' \emph{SAE Int. J. Adv. \& Curr. Prac. in Mobility}, 2020. \href{https://doi.org/10.4271/2020-01-1181}{doi:10.4271/2020-01-1181}
+\bibitem{tran2021} M.-K. Tran et~al., ``Comparative study of equivalent circuit models performance in four common lithium-ion batteries: LFP, NMC, LMO, NCA,'' \emph{Batteries}, vol.~7, no.~3, 2021. \href{https://doi.org/10.3390/batteries7030051}{doi:10.3390/batteries7030051}
+\bibitem{hannan2021} M.~A. Hannan et~al., ``Deep learning approach towards accurate state of charge estimation for lithium-ion batteries using self-supervised transformer model,'' \emph{Sci. Rep.}, vol.~11, 19541, 2021. \href{https://doi.org/10.1038/s41598-021-98915-8}{doi:10.1038/s41598-021-98915-8}
+\bibitem{duan2026} Duan, Liu, Tang, Yang, Gan, ``Hybrid physical and data-driven state of charge estimation for lithium-ion batteries under low-temperature and noisy conditions,'' \emph{Batteries}, vol.~12, no.~11, 476, 2026. \href{https://doi.org/10.3390/batteries12110476}{doi:10.3390/batteries12110476}
+\bibitem{hu2026} Hu, Xu, Yu, Lu, et~al., ``Error-propagation-guided residual correction of coulomb-counting errors for lithium-ion battery state-of-charge estimation,'' \emph{Energy \& Fuels}, 2026. \href{https://doi.org/10.1021/acs.energyfuels.6c05129}{doi:10.1021/acs.energyfuels.6c05129}
+\bibitem{vidal2019} C.~Vidal, P.~Kollmeyer, E.~Chemali, A.~Emadi, ``Li-ion battery state of charge estimation using long short-term memory recurrent neural network with transfer learning,'' \emph{IEEE ITEC}, 2019. \href{https://doi.org/10.1109/ITEC.2019.8790543}{doi:10.1109/ITEC.2019.8790543}
+\bibitem{bhattacharjee2021} A.~Bhattacharjee, A.~Verma, S.~Mishra, T.~K. Saha, ``Estimating state of charge for xEV batteries using 1D convolutional neural networks and transfer learning,'' \emph{IEEE Trans. Veh. Technol.}, 2021. \href{https://doi.org/10.1109/TVT.2021.3064287}{doi:10.1109/TVT.2021.3064287}
+\bibitem{ozarslan2025} \"Ozarslan, Kur\c{s}un, ``Transfer learning for state of charge estimation across batteries and chemistries: a lightweight, physics-guided LSTM with regime-aware temporal attention and staged adaptation,'' \emph{Ionics}, 2025. \href{https://doi.org/10.1007/s11581-025-06846-5}{doi:10.1007/s11581-025-06846-5}
+\bibitem{chianese2025} Chianese, Iannucci, Veneri, Capasso, ``Real-time estimation of battery SoC through neural networks trained with model-based datasets: experimental implementation and performance comparison,'' \emph{Applied Energy}, vol.~389, 125783, 2025. \href{https://doi.org/10.1016/j.apenergy.2025.125783}{doi:10.1016/j.apenergy.2025.125783}
+\bibitem{evs35} M.~Azkue, L.~Oca, U.~Iraola, M.~Lucu, E.~Mart\'inez-Laserna, ``Li-ion battery state-of-charge estimation algorithm with CNN-LSTM and transfer learning using synthetic training data,'' \emph{EVS35}, 2022. \url{https://hdl.handle.net/20.500.11984/6360}
+\bibitem{druzhinin2026} Druzhinin, ``What limits lithium-ion battery state of charge estimation with a hybrid large language model? Layer type aware adaptation and the initial condition bottleneck,'' \emph{Batteries}, vol.~12, no.~10, 427, 2026. \href{https://doi.org/10.3390/batteries12100427}{doi:10.3390/batteries12100427}
+\bibitem{revach2022} G.~Revach, N.~Shlezinger, X.~Ni, A.~L. Escoriza, R.~J.~G. van Sloun, Y.~C. Eldar, ``KalmanNet: neural network aided Kalman filtering for partially known dynamics,'' \emph{IEEE Trans. Signal Process.}, vol.~70, 2022. \href{https://doi.org/10.1109/TSP.2022.3158588}{doi:10.1109/TSP.2022.3158588}
+\bibitem{naseri2024} Naseri, Jensen, Schaltz, ``Robust battery state-of-charge estimation in presence of model uncertainties using KalmanNet,'' \emph{IECON}, 2024. \href{https://doi.org/10.1109/IECON55916.2024.10905256}{doi:10.1109/IECON55916.2024.10905256}
+\bibitem{press2022} O.~Press, N.~A. Smith, M.~Lewis, ``Train short, test long: attention with linear biases enables input length extrapolation,'' \emph{ICLR}, 2022.
+\bibitem{pybamm} V.~Sulzer, S.~G. Marquis, R.~Timms, M.~Robinson, S.~J. Chapman, ``Python Battery Mathematical Modelling (PyBaMM),'' \emph{J. Open Res. Softw.}, vol.~9, 2021. \href{https://doi.org/10.5334/jors.309}{doi:10.5334/jors.309}
+\bibitem{chen2020} C.-H. Chen et~al., ``Development of experimental techniques for parameterization of multi-scale lithium-ion battery models,'' \emph{J. Electrochem. Soc.}, vol.~167, 080534, 2020.
+\bibitem{hg2data} P.~Kollmeyer, C.~Vidal, M.~Naguib, M.~Skells, ``LG 18650HG2 Li-ion battery data and example deep neural network xEV SOC estimator script,'' Mendeley Data, v3, 2020. \href{https://doi.org/10.17632/cp3473x7xv.3}{doi:10.17632/cp3473x7xv.3}
+\bibitem{panadata} P.~Kollmeyer, ``Panasonic 18650PF Li-ion battery data,'' Mendeley Data, v1, 2018. \href{https://doi.org/10.17632/wykht8y7tg.1}{doi:10.17632/wykht8y7tg.1}
+\end{thebibliography}
+
+\end{document}

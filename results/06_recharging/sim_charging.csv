@@ -1,0 +1,7 @@
+subset,windows,method,rmse,rmse_settled,worst_settled
+all windows,512,drive_only,0.050995443,0.04380452,0.24615198
+all windows,512,with_charge,0.032759443,0.01677437,0.1496169
+all windows,512,ekf,0.03364939,0.02657971,0.12984008
+windows with 5+ min charging,352,drive_only,0.058325022,0.052210774,0.24615198
+windows with 5+ min charging,352,with_charge,0.034608,0.01910894,0.1496169
+windows with 5+ min charging,352,ekf,0.036919404,0.03019851,0.12984008

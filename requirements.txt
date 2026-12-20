@@ -1,0 +1,7 @@
+# torch is not pinned here: install the build for the machine (ROCm gfx1032 on the laptop,
+# CUDA on a remote GPU box).
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+matplotlib==3.11.2
+pybamm==26.12.0.0  # only the 02 simulation scripts need it
