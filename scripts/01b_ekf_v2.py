@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
-from pinn_soc.metrics import soc_metrics
+from soc_observer import data, ecm, train
+from soc_observer.metrics import soc_metrics
 
 OUT = Path("results/01b_ekf_v2")
 config = {

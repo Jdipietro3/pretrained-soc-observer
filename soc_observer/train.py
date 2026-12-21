@@ -13,8 +13,8 @@ import pandas as pd
 import torch
 from scipy.signal import lfilter
 
-from pinn_soc import data, ecm
-from pinn_soc.model import HISTORY_TOKENS, TOKEN_S
+from soc_observer import data, ecm
+from soc_observer.model import HISTORY_TOKENS, TOKEN_S
 
 WINDOW_S = 2400
 START_TOKEN = HISTORY_TOKENS
@@ -307,7 +307,7 @@ def evaluate_hg2(models, test_runs, circuit_at, device, ekf_noise, offsets=(0.0,
     models get) run on the identical corrupted inputs. Scoring starts at the first second at
     or below start_soc.
     """
-    from pinn_soc.metrics import soc_metrics
+    from soc_observer.metrics import soc_metrics
     rows = []
     for clean in test_runs:
         start = int(np.argmax(clean["soc"] <= start_soc))

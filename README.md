@@ -8,7 +8,7 @@ A battery management system estimates state of charge (SoC) from voltage, curren
 
 | Path | What it holds |
 |---|---|
-| `pinn_soc/` | data loading, the equivalent-circuit models and EKFs, the observer, training and metrics |
+| `soc_observer/` | data loading, the equivalent-circuit models and EKFs, the observer, training and metrics |
 | `scripts/` | numbered scripts, run in order from the repo root (see below) |
 | `results/` | every results table and figure the paper uses (CSV, JSON, PNG); model checkpoints are not included |
 | `paper/` | LaTeX source, figures, `make_figures.py` and `check_numbers.py`, which prints every number in the paper from `results/` |

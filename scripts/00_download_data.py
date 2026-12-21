@@ -27,7 +27,7 @@ EPA_FILES = {
 
 
 def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "pinn-soc-data-setup"})
+    req = urllib.request.Request(url, headers={"User-Agent": "soc-observer-data-setup"})
     with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
 

@@ -11,9 +11,9 @@ import pandas as pd
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
-from pinn_soc.metrics import soc_metrics
-from pinn_soc.model import RawTokens, SocFilter
+from soc_observer import data, ecm, train
+from soc_observer.metrics import soc_metrics
+from soc_observer.model import RawTokens, SocFilter
 
 OUT = Path("site/results.js")
 STEP = 10  # seconds between points on the page

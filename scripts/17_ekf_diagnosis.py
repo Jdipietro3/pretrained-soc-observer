@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
+from soc_observer import data, ecm, train
 
 OUT = Path("results/17_ekf_diagnosis")
 OUT.mkdir(parents=True, exist_ok=True)

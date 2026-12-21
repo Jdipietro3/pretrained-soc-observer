@@ -12,8 +12,8 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, train
-from pinn_soc.model import Encoder, SocFilter
+from soc_observer import data, train
+from soc_observer.model import Encoder, SocFilter
 
 OUT = Path("results/05f_backbone_seeds")
 device = "cuda" if torch.cuda.is_available() else "cpu"

@@ -15,8 +15,8 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, train
-from pinn_soc.model import Encoder, RawTokens, SocFilter
+from soc_observer import data, train
+from soc_observer.model import Encoder, RawTokens, SocFilter
 
 OUT = Path("results/05j_small_models")
 device = "cuda" if torch.cuda.is_available() else "cpu"

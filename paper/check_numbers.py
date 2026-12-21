@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 S = {"HG2": pd.read_csv("results/09_evaluate/results.csv"), "Panasonic": pd.read_csv("results/13_panasonic_evaluate/results.csv")}
 S = {k: d[d.condition == "corrupted"] for k, d in S.items()}

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 config = {
     "n_cells": 200,
@@ -34,7 +34,7 @@ FIXED = {
 
 
 def simulate_one_cell(cell_id):
-    from pinn_soc import simulate
+    from soc_observer import simulate
 
     rng = np.random.default_rng([config["seed"], cell_id])
     cell = {**simulate.random_cell(rng, cell_id), **FIXED}  # draw, then overwrite: keeps the run draws aligned

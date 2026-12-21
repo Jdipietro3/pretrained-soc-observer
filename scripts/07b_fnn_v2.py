@@ -15,7 +15,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 OUT = Path("results/07b_fnn_v2")
 torch.set_num_threads(4)

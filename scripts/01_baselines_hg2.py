@@ -13,9 +13,9 @@ import pandas as pd
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so pinn_soc imports from the repo root
-from pinn_soc import data, ecm
-from pinn_soc.metrics import soc_metrics
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so soc_observer imports from the repo root
+from soc_observer import data, ecm
+from soc_observer.metrics import soc_metrics
 
 OUT = Path("results/01_baselines_hg2")
 OUT.mkdir(parents=True, exist_ok=True)

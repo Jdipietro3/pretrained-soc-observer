@@ -21,9 +21,9 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
-from pinn_soc.metrics import soc_metrics
-from pinn_soc.model import Block, Encoder, GRUEncoder, RawTokens, SocFilter, TokenMeans, HISTORY_TOKENS
+from soc_observer import data, ecm, train
+from soc_observer.metrics import soc_metrics
+from soc_observer.model import Block, Encoder, GRUEncoder, RawTokens, SocFilter, TokenMeans, HISTORY_TOKENS
 
 OUT = Path("results/16_speed_test")
 OUT.mkdir(parents=True, exist_ok=True)

@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 config = {
     "n_cells": 200,
@@ -30,7 +30,7 @@ OUT = Path("results/02_simulate_pilot")
 
 
 def simulate_one_cell(cell_id):
-    from pinn_soc import simulate  # imported in the worker so the parent never loads PyBaMM
+    from soc_observer import simulate  # imported in the worker so the parent never loads PyBaMM
 
     rng = np.random.default_rng([config["seed"], cell_id])
     cell = simulate.random_cell(rng, cell_id)

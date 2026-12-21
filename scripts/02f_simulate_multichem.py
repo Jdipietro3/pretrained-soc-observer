@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 config = {
     "cells_per_chemistry": 400,
@@ -28,7 +28,7 @@ CHEMS = ["Chen2020", "Mohtat2020", "Ecker2015", "NCA_Kim2011", "Marquis2019", "P
 
 
 def simulate_one_cell(job):
-    from pinn_soc import simulate  # imported in the worker so the parent never loads PyBaMM
+    from soc_observer import simulate  # imported in the worker so the parent never loads PyBaMM
 
     k, i = job
     rng = np.random.default_rng([config["seed"], k, i])

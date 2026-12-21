@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
+from soc_observer import data
 
 OUT = Path("results/12_panasonic_fnn")
 (OUT / "nets").mkdir(parents=True, exist_ok=True)

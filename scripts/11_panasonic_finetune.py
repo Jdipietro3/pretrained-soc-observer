@@ -15,9 +15,9 @@ import pandas as pd
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
-from pinn_soc.metrics import soc_metrics
-from pinn_soc.model import Encoder, SocFilter
+from soc_observer import data, ecm, train
+from soc_observer.metrics import soc_metrics
+from soc_observer.model import Encoder, SocFilter
 
 OUT = Path("results/11_panasonic")
 OUT.mkdir(parents=True, exist_ok=True)

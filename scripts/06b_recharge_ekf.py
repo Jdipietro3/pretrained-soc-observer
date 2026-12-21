@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, ecm, train
-from pinn_soc.metrics import soc_metrics
+from soc_observer import data, ecm, train
+from soc_observer.metrics import soc_metrics
 
 OUT = Path("results/06_recharging")
 EKF_NOISE = {"q_soc": 1e-10, "q_bias": 0.0, "r_v": 1.0}

@@ -20,8 +20,8 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data
-from pinn_soc.metrics import soc_metrics
+from soc_observer import data
+from soc_observer.metrics import soc_metrics
 
 OUT = Path("results/07_fnn_baseline")
 OUT.mkdir(parents=True, exist_ok=True)

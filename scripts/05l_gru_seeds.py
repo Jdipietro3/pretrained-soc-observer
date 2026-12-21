@@ -12,8 +12,8 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pinn_soc import data, train
-from pinn_soc.model import RawTokens, SocFilter
+from soc_observer import data, train
+from soc_observer.model import RawTokens, SocFilter
 
 OUT = Path("results/05l_gru_seeds")
 device = "cuda" if torch.cuda.is_available() else "cpu"
