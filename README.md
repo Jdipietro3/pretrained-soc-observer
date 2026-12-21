@@ -1,6 +1,6 @@
 # Pretrained SoC observer
 
-Code, results tables and paper for *Pretraining a state-of-charge observer on simulated cells* ([paper/paper.pdf](paper/paper.pdf)).
+Code, results tables and paper for *Pretraining a state-of-charge observer on simulated cells* ([paper/paper.pdf](paper/paper.pdf)). The [project page](https://jdipietro3.github.io/pretrained-soc-observer/) is a shorter, more visual version.
 
 A battery management system estimates state of charge (SoC) from voltage, current and temperature. This project tests whether pretraining a learned observer on thousands of simulated cells cuts the real lab data a new cell needs. The observer keeps coulomb counting and the cell's OCV curve, and a network adds a bounded correction every 10 s. It is pretrained on 2000 randomized PyBaMM cells, fine-tuned on 1, 2, 4 or 8 real drive files, and scored on two public cells (LG HG2 and Panasonic 18650PF) against scheduled 1-RC and 2-RC EKFs, a published FNN and the same models trained from scratch.
 
@@ -12,6 +12,7 @@ A battery management system estimates state of charge (SoC) from voltage, curren
 | `scripts/` | numbered scripts, run in order from the repo root (see below) |
 | `results/` | every results table and figure the paper uses (CSV, JSON, PNG); model checkpoints are not included |
 | `paper/` | LaTeX source, figures, `make_figures.py` and `check_numbers.py`, which prints every number in the paper from `results/` |
+| `site/` | the project page; `make_site_data.py` exports its data from `results/` |
 
 ## Setup
 

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pretraining a battery state-of-charge observer on simulated cells</title>
+<meta name="description" content="A neural network that estimates battery charge, pretrained on 2,000 simulated cells and fine-tuned on a few real drives, compared with a calibrated Kalman filter.">
+<meta property="og:title" content="Pretraining a battery state-of-charge observer on simulated cells">
+<meta property="og:description" content="A neural network that estimates battery charge, pretrained on 2,000 simulated cells and fine-tuned on a few real drives, compared with a calibrated Kalman filter.">
+<meta property="og:type" content="article">
+<meta name="author" content="Joseph DiPietro">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='4' width='12' height='8' fill='%23191919'/%3E%3Crect x='13' y='6' width='2' height='4' fill='%23191919'/%3E%3Crect x='2.5' y='5.5' width='6' height='5' fill='%23f47230'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+</head>
+<body>
+
+<header class="wrap hero">
+  <div class="topline">
+    <span>Joseph DiPietro, December 2026</span>
+    <button id="theme" type="button" class="quiet">Dark mode</button>
+  </div>
+  <h1>Pretraining a battery <span class="keep">state-of-charge</span> observer on simulated cells</h1>
+  <p class="lead">A neural network learns to track battery charge by pretraining on 2,000 simulated cells, then fine-tuning on a few real drives. With one or two drives, that cuts its error to about a third to a half of what the same network gets without pretraining. Against a Kalman filter calibrated on the same drives, it mostly ties until there are eight.</p>
+  <p class="actions">
+    <a class="button solid" href="https://github.com/Jdipietro3/pretrained-soc-observer/blob/main/paper/paper.pdf">Paper</a>
+    <a class="button" href="https://github.com/Jdipietro3/pretrained-soc-observer">Code</a>
+    <a class="button" href="#cite">Cite</a>
+  </p>
+</header>
+
+<main>
+
+<section class="wrap" aria-labelledby="observer-h">
+  <h2 id="observer-h">The observer</h2>
+  <p>No sensor measures a battery's charge, so it has to be estimated from voltage, current and temperature. An observer keeps a running estimate and corrects it as new readings come in. This one updates every 10 seconds.</p>
+  <div id="observer" class="chart" role="img" aria-label="Diagram of one step. The last estimate minus the charge that flowed out gives a coulomb count. The measured voltage is compared with the resting voltage expected at that charge. A learned network reads that gap and the raw sensor readings and outputs a correction of at most 2 points, which is added to the coulomb count to give the new estimate."></div>
+  <p class="note">The filled box is the only learned part, and it's what gets pretrained and fine-tuned. It also sees the estimate so far and how steep the resting-voltage curve is there. The rest is fixed arithmetic.</p>
+  <p>There are two sizes of network. The 19k one is a small recurrent network (a GRU) with 19,000 parameters. The 835k one puts a transformer in front of it that looks back over the last 10 minutes. A Kalman filter runs a similar loop, but gets its correction from a circuit model of the cell instead of a network.</p>
+  <h3 class="gap">Why it needs both the count and the voltage</h3>
+  <div class="pair">
+    <figure>
+      <div id="p-count" class="chart" role="img" aria-label="Counting current stays about 20 points above the true charge for the whole drive"></div>
+      <figcaption>Counting current (thin line) is smooth, but if it starts 20 points above the true charge (thick line) it stays too high.</figcaption>
+    </figure>
+    <figure>
+      <div id="p-volt" class="chart" role="img" aria-label="Charge read from voltage swings far below the true charge during the drive"></div>
+      <figcaption>Voltage needs no starting value, but it sags whenever the car accelerates, so the charge it suggests (thin line) jumps around.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="train-h">
+  <h2 id="train-h">Pretrain, fine-tune, test</h2>
+  <p>The network is trained twice, first on simulated cells and then on real drives. It's compared with a Kalman filter, the standard method, which isn't trained. The filter is calibrated on the same real drives the network is fine-tuned on.</p>
+  <div class="stages">
+    <div class="stage s-pre">
+      <h3>1. Pretrain the network</h3>
+      <div id="wall" class="pic" role="img" aria-label="Voltage traces of 40 simulated drives"></div>
+      <p>On 2,000 simulated cells, each with its own capacity, resistance and thermal behaviour. The same pretrained network is used for both test cells.</p>
+    </div>
+    <div class="stage s-fine">
+      <h3>2. Fine-tune the network</h3>
+      <div id="real-a" class="pic" role="img" aria-label="Voltage trace of one real drive"></div>
+      <p>Training picks up from the pretrained weights and continues on 1, 2, 4 or 8 real drives from the target cell.</p>
+    </div>
+    <div class="stage s-circ">
+      <h3>1. Choose the filter's circuit</h3>
+      <div id="circuit" class="pic" role="img" aria-label="Equivalent circuit with a voltage source, a series resistor, and a resistor and capacitor in parallel"></div>
+      <p>The filter models the cell as a voltage source with resistors and capacitors. Nothing comes from the simulated cells.</p>
+    </div>
+    <div class="stage s-cal">
+      <h3>2. Calibrate the filter</h3>
+      <div id="real-b" class="pic" role="img" aria-label="Voltage trace of the same real drive"></div>
+      <p>The circuit's resistances and time constants are fitted to the same 1, 2, 4 or 8 real drives.</p>
+    </div>
+    <div class="stage s-test">
+      <h3>3. Test both on held-out drives</h3>
+      <div id="starts" class="pic" role="img" aria-label="True charge over one drive, with starting estimates 20 points high, correct, and 20 points low"></div>
+      <p>16 drives on the LG cell and 13 on the Panasonic, none of them used in step 2. The sensors read slightly wrong, and the starting charge is given as correct, 20 points high or 20 points low.</p>
+      <p>The score is the error after the first 20 minutes.</p>
+    </div>
+  </div>
+  <p>From here on, <strong>fine-tuned</strong> means pretrained on the simulated cells and then trained further on real drives, and <strong>calibrated</strong> means the Kalman filter's circuit was fitted to those same drives. Both also use the cell's resting-voltage curve, which comes from a slow lab test.</p>
+  <details>
+    <summary>More about the simulated cells</summary>
+    <p>They come from PyBaMM, a physics-based battery simulator, and took 16 minutes to generate on 12 CPU cores. Each one is a random variation on a published NMC cell and drives five one-hour profiles between &minus;20 and 45&nbsp;°C. I shifted the ranges toward the LG cell's lower resistance, but a version without that shift did as well or better. The simulator never produces the aggressive US06 cycle, which is in the test set.</p>
+  </details>
+</section>
+
+<section class="wrap" aria-labelledby="ex-h">
+  <h2 id="ex-h">Example test drives</h2>
+  <p>Each method below has seen the same single real drive, and each starts the test drive 20 points too high. The thick line is the true charge, and the shaded gap is the error.</p>
+  <div class="seg" role="group" aria-label="Test drive">
+    <button type="button" data-example="0degC_HWFET" aria-pressed="true">0&nbsp;°C, highway</button>
+    <button type="button" data-example="0degC_UDDS" aria-pressed="false">0&nbsp;°C, city</button>
+    <button type="button" data-example="n20degC_US06" aria-pressed="false">&minus;20&nbsp;°C, aggressive</button>
+  </div>
+  <div class="trio" id="trio"></div>
+  <p id="ex-note"></p>
+  <p class="note">LG cell, 19k network. The percentages are RMSE after the first 20 minutes, in points of charge. The highway drive is the paper's example, picked because it ranks the methods the way their averages do for this training drive.</p>
+</section>
+
+<section class="wrap" aria-labelledby="curve-h">
+  <h2 id="curve-h">How many real drives it takes</h2>
+  <p>With one real drive on the LG cell, the 835k network scores 3.4% if it was pretrained and then fine-tuned, and 9.1% if it was trained on that drive alone. The fine-tuned 19k network scores 2.4%.</p>
+  <p>How much of that comes from fine-tuning depends on the cell. On the LG, the networks are already about that good before they see a real drive. The Panasonic has a different chemistry from the simulated cells, and one drive of fine-tuning takes the 835k network from 10.9% to 7.2% and the 19k network from 8.8% to 4.5%.</p>
+  <ul id="curve-legend" class="legend"></ul>
+  <div class="pair">
+    <figure><h3>LG HG2 (NMC)</h3><div id="c-HG2" class="chart" role="img" aria-label="Error against number of real drives, LG HG2"></div></figure>
+    <figure><h3>Panasonic 18650PF (NCA)</h3><div id="c-Panasonic" class="chart" role="img" aria-label="Error against number of real drives, Panasonic"></div></figure>
+  </div>
+  <p class="note">Average error over the test drives, three starting points and five random picks of real drives, on a log scale. The pretrained and fine-tuned points also average three pretraining runs. Bars are 95% intervals over test drives. Each real drive is a recording about two hours long.</p>
+  <details><summary>Show the numbers</summary><div id="curve-table" class="scroll"></div><p class="note">Bold is the lowest average in each column, which isn't always a clear win. The next section tests the lead over the filter. In the 0 columns, the networks are pretrained only.</p></details>
+</section>
+
+<section class="wrap" aria-labelledby="ekf-h">
+  <h2 id="ekf-h">Fine-tuned network against calibrated filter</h2>
+  <p>The table shows which one has the lower error, and by how many points. It says "tie" where the 95% interval (in grey) includes zero.</p>
+  <div class="scroll"><table id="verdict" class="verdict"></table></div>
+  <p>At eight drives the 835k network is ahead on both cells. Part of that lead comes from the filter getting worse on two cold, aggressive drives per cell.</p>
+  <p class="note">* Inflated by one filter calibration out of five that failed outright (24.4% error). Without it, the filter scores 3.28% and the fine-tuned 19k network 2.07%. Intervals are for the network's error minus the filter's, and count test drives, picks of real drives and pretraining runs. The filter had two advantages: its noise settings were tuned on extra data, and each column uses the better of two versions.</p>
+</section>
+
+<section class="wrap" aria-labelledby="end-h">
+  <h2 id="end-h">Conclusion</h2>
+  <p>Pretraining on 2,000 simulated cells cuts the real data a learned observer needs from tens of hours to one or two drives. That held on two cells of different chemistry, with wrong starting charges and sensor errors.</p>
+  <div class="points">
+    <p><strong>It needs far less real data.</strong> With one or two real drives, the fine-tuned networks have about a third to a half of the error of the same networks trained on those drives alone.</p>
+    <p><strong>It beats the calibrated filter at eight drives.</strong> The fine-tuned 835k network scores 1.27% against 2.00% on the LG cell, and 1.95% against 3.88% on the Panasonic.</p>
+    <p><strong>A small network is enough with one drive.</strong> The fine-tuned 19k network has the lowest one-drive error on both cells, 2.36% and 4.52%, and takes up 76 kB. On the Panasonic, its lead over the filter is within the noise.</p>
+    <p><strong>It recovers from a wrong start.</strong> After the first 20 minutes, starting 20 points off changes the fine-tuned networks' error by at most 0.2 points. For the calibrated filter, it adds up to 0.5.</p>
+  </div>
+  <p class="after">The method is most useful where a learned estimator is wanted and real data is scarce. With two to four real drives, a calibrated Kalman filter is just as good and much cheaper to run.</p>
+</section>
+
+<section class="wrap" aria-labelledby="limits-h">
+  <h2 id="limits-h">Limitations</h2>
+  <div class="points">
+    <p><strong>Only two cells were tested.</strong> Both are nickel-rich and cylindrical. LFP cells, whose voltage barely changes with charge, are the hard case and weren't tested. Aging wasn't studied either.</p>
+    <p><strong>The planned test on the second cell was mixed.</strong> I wrote down three criteria for the Panasonic before running anything on it. The first network, pretrained on 200 simulated cells and then fine-tuned, passed one and failed two. The stronger Panasonic numbers on this page came afterwards.</p>
+    <p><strong>It still needs a slow lab test.</strong> The network and the filter both use the cell's resting-voltage curve, which takes days to measure at each temperature.</p>
+    <p><strong>A new chemistry still needs real data.</strong> Without fine-tuning, the pretrained networks are 8.8% to 10.9% off on the Panasonic.</p>
+    <p><strong>The large network is expensive.</strong> The 835k network needs about 1,000 times the filter's arithmetic and 3.3 MB of weights.</p>
+    <p><strong>The test sets are small.</strong> There are 16 LG drives, 11 of them at 0&nbsp;°C, and 13 Panasonic drives. Some side experiments in the paper also rest on a single pretraining run.</p>
+  </div>
+</section>
+
+<section class="wrap" id="cite" aria-labelledby="cite-h">
+  <h2 id="cite-h">Cite</h2>
+  <div class="bib"><pre id="bibtex">@techreport{dipietro2026pretraining,
+  title  = {Pretraining a battery state-of-charge observer on simulated cells:
+            how much real data does it save, and is it worth it?},
+  author = {DiPietro, Joseph},
+  year   = {2026},
+  month  = {December},
+  type   = {Self-published technical report},
+  url    = {https://github.com/Jdipietro3/pretrained-soc-observer}
+}</pre><button id="copy" type="button" class="button">Copy</button></div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  <p>Drive data: P. Kollmeyer, C. Vidal, M. Naguib and M. Skells, <a href="https://doi.org/10.17632/cp3473x7xv.3">LG 18650HG2 Li-ion battery data</a>, and P. Kollmeyer, <a href="https://doi.org/10.17632/wykht8y7tg.1">Panasonic 18650PF Li-ion battery data</a>, both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The test drives shown here are resampled, trimmed to start at 80% charge and run with simulated sensor errors. Simulations use <a href="https://pybamm.org">PyBaMM</a>. Code is MIT licensed.</p>
+</footer>
+
+<div id="tip" role="status" hidden></div>
+<script src="results.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
