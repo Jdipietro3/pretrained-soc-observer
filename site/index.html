@@ -84,7 +84,7 @@
   <p>From here on, <strong>fine-tuned</strong> means pretrained on the simulated cells and then trained further on real drives, and <strong>calibrated</strong> means the Kalman filter's circuit was fitted to those same drives. Both also use the cell's resting-voltage curve, which comes from a slow lab test.</p>
   <details>
     <summary>More about the simulated cells</summary>
-    <p>They come from PyBaMM, a physics-based battery simulator, and took 16 minutes to generate on 12 CPU cores. Each one is a random variation on a published NMC cell and drives five one-hour profiles between &minus;20 and 45&nbsp;°C. I shifted the ranges toward the LG cell's lower resistance, but a version without that shift did as well or better. The simulator never produces the aggressive US06 cycle, which is in the test set.</p>
+    <p>They come from PyBaMM, a physics-based battery simulator. Each one is a random variation on a published NMC cell and drives five one-hour profiles between &minus;20 and 45&nbsp;°C. I shifted the ranges toward the LG cell's lower resistance, but a version without that shift did as well or better. The simulator never produces the aggressive US06 cycle, which is in the test set.</p>
   </details>
 </section>
 
