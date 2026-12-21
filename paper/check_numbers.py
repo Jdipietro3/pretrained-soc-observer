@@ -110,3 +110,42 @@ for cell, runs, is_test in [("HG2", data.hg2_drive_runs(), data.is_test), ("Pana
         N = x.name.map(n_len)
         first = np.sqrt(np.clip((x.rmse ** 2 * N - x.rmse_settled ** 2 * (N - 1200)) / 1200, 0, None)) * 100
         print(f"  first 20 min {cell:9s} gru3 n={n}: mean {first.mean():5.2f}")
+
+# ---------------------------------------------------------------- do the main comparisons survive pretraining-seed spread?
+# Same paired bootstrap, but the three pretraining seeds are resampled too. Three seeds is few, so this is a rough check.
+def cube(d, methods, n):
+    x = d[d.method.isin(methods) & (d.n_files == n)]
+    return np.stack([x[x.method == m].pivot_table(index="name", columns="seed", values="rmse_settled", aggfunc="mean").to_numpy() * 100
+                     for m in methods])
+
+
+def paired_seeds(d, a, b, n, nb=4000):
+    rng = np.random.default_rng(0)
+    A, B = cube(d, a, n), cube(d, b, n)
+    boots = []
+    for _ in range(nb):
+        x = A[rng.integers(0, len(A), len(A))].mean(0) - B[rng.integers(0, len(B), len(B))].mean(0)
+        nf, ns = x.shape
+        boots.append(x[rng.integers(0, nf, nf)][:, rng.integers(0, ns, ns)].mean())
+    return A.mean() - B.mean(), *np.percentile(boots, [2.5, 97.5])
+
+
+print("\nIntervals with pretraining seeds resampled")
+for cell, d in S.items():
+    print(f"== {cell}")
+    for n in [1, 2, 4, 8]:
+        ekf = "ekf_2rc" if cell == "Panasonic" or n == 8 else "ekf_tsched"
+        for lab, m in [("big", BIG), ("gru3", GRU3)]:
+            means = cube(d, m, n).mean((1, 2))
+            print(f"  {lab} n={n}: seed means", means.round(2), f"spread {means.max() - means.min():.2f}")
+        show(f"big vs {ekf} n={n}", paired_seeds(d, BIG, [ekf], n))
+        show(f"big vs scratch n={n}", paired_seeds(d, BIG, ["scratch"], n))
+        show(f"gru3 vs {ekf} n={n}", paired_seeds(d, GRU3, [ekf], n))
+        show(f"gru3 vs scratch_gru_head n={n}", paired_seeds(d, GRU3, ["scratch_gru_head"], n))
+        show(f"gru3 vs big n={n}", paired_seeds(d, GRU3, BIG, n))
+
+# one HG2 file without the draw whose EKF circuit fit failed
+d = S["HG2"]
+bad = (d[(d.method == "ekf_tsched") & (d.n_files == 1)].groupby("seed").rmse_settled.mean()).idxmax()
+print(f"\nHG2 one file without draw {bad}:",
+      {lab: round(grid(d[d.seed != bad], m, 1).mean() * 100, 2) for lab, m in [("ekf_tsched", ["ekf_tsched"]), ("big", BIG), ("gru3", GRU3)]})
