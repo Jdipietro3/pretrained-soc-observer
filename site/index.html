@@ -84,7 +84,7 @@
   <p>From here on, <strong>fine-tuned</strong> means pretrained on the simulated cells and then trained further on real drives, and <strong>calibrated</strong> means the Kalman filter's circuit was fitted to those same drives. Both also use the cell's resting-voltage curve, which comes from a slow lab test.</p>
   <details>
     <summary>More about the simulated cells</summary>
-    <p>They come from PyBaMM, a physics-based battery simulator. Each one is a random variation on a published NMC cell and drives five one-hour profiles between &minus;20 and 45&nbsp;°C. I shifted the ranges toward the LG cell's lower resistance, but a version without that shift did as well or better. The simulator never produces the aggressive US06 cycle, which is in the test set.</p>
+    <p>They come from PyBaMM, a physics-based battery simulator. Each one is a random variation on a published NMC cell and drives five one-hour profiles between &minus;20 and 45&nbsp;°C. The ranges are shifted toward the LG cell's lower resistance, but a version without that shift did as well or better. The simulator never produces the aggressive US06 cycle, which is in the test set.</p>
   </details>
 </section>
 
@@ -138,7 +138,7 @@
   <h2 id="limits-h">Limitations</h2>
   <div class="points">
     <p><strong>Only two cells were tested.</strong> Both are nickel-rich and cylindrical. LFP cells, whose voltage barely changes with charge, are the hard case and weren't tested. Aging wasn't studied either.</p>
-    <p><strong>The planned test on the second cell was mixed.</strong> I wrote down three criteria for the Panasonic before running anything on it. The first network, pretrained on 200 simulated cells and then fine-tuned, passed one and failed two. The stronger Panasonic numbers on this page came afterwards.</p>
+    <p><strong>The planned test on the second cell was mixed.</strong> Three criteria for the Panasonic were written down before anything was run on it. The first network, pretrained on 200 simulated cells and then fine-tuned, passed one and failed two. The stronger Panasonic numbers on this page came afterwards.</p>
     <p><strong>It still needs a slow lab test.</strong> The network and the filter both use the cell's resting-voltage curve, which takes days to measure at each temperature.</p>
     <p><strong>A new chemistry still needs real data.</strong> Without fine-tuning, the pretrained networks are 8.8% to 10.9% off on the Panasonic.</p>
     <p><strong>From a known start, counting current is hard to beat.</strong> With the right starting charge, counting alone is 1.4% off on the LG and 1.1% off on the Panasonic over these roughly one-hour tests. The fine-tuned 835k network at eight drives scores 1.3% and 2.0%. The networks earn their place when the start is wrong.</p>
@@ -163,6 +163,7 @@
 </main>
 
 <footer class="wrap">
+  <p>Claude did most of the hands-on work on this project, and Gemini helped with the literature review and critique. The paper has the details.</p>
   <p>Drive data: P. Kollmeyer, C. Vidal, M. Naguib and M. Skells, <a href="https://doi.org/10.17632/cp3473x7xv.3">LG 18650HG2 Li-ion battery data</a>, and P. Kollmeyer, <a href="https://doi.org/10.17632/wykht8y7tg.1">Panasonic 18650PF Li-ion battery data</a>, both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The test drives shown here are resampled, trimmed to start at 80% charge and run with simulated sensor errors. Simulations use <a href="https://pybamm.org">PyBaMM</a>. Code is MIT licensed.</p>
 </footer>
 
