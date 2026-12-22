@@ -149,3 +149,57 @@ d = S["HG2"]
 bad = (d[(d.method == "ekf_tsched") & (d.n_files == 1)].groupby("seed").rmse_settled.mean()).idxmax()
 print(f"\nHG2 one file without draw {bad}:",
       {lab: round(grid(d[d.seed != bad], m, 1).mean() * 100, 2) for lab, m in [("ekf_tsched", ["ekf_tsched"]), ("big", BIG), ("gru3", GRU3)]})
+
+# ---------------------------------------------------------------- the true start, against coulomb counting (Table "truestart")
+TRUE = {k: d[d.soc0_offset == 0] for k, d in S.items()}
+print("\nTrue start only, RMSE after 20 minutes (%), and the difference from coulomb counting")
+for cell, d in TRUE.items():
+    count = d[d.method == "cc"].set_index("name").rmse_settled * 100
+    print(f"== {cell}: coulomb counting {count.mean():.2f}")
+    ekf1 = "ekf_tsched" if cell == "HG2" else "ekf_2rc"
+    for lab, m, n in [("big", BIG, 1), ("gru3", GRU3, 1), (ekf1, [ekf1], 1), ("big", BIG, 8), ("gru3", GRU3, 8), ("ekf_2rc", ["ekf_2rc"], 8)]:
+        a = d[d.method.isin(m) & (d.n_files == n)].pivot_table(index="name", columns="seed", values="rmse_settled") * 100
+        x = a.sub(count, axis=0).to_numpy()
+        rng = np.random.default_rng(0)
+        boots = [x[rng.integers(0, len(x), len(x))][:, rng.integers(0, x.shape[1], x.shape[1])].mean() for _ in range(4000)]
+        show(f"  {lab} n={n}: {a.to_numpy().mean():.2f}, minus coulomb counting", (x.mean(), *np.percentile(boots, [2.5, 97.5])))
+
+# ---------------------------------------------------------------- how many real files from-scratch training needs for the same error
+# Log-log interpolation on the from-scratch 835k curve (1, 2, 4, 8 and every pool file). Bootstrap over test files and draws.
+def equal_files(target, curve, counts):
+    """Files at which the from-scratch curve first reaches target; the ends of the curve if it never does."""
+    c = np.minimum.accumulate(curve)
+    return float(np.exp(np.interp(-np.log(target), -np.log(c), np.log(counts))))
+
+
+print("\nFrom-scratch files needed to match the pretrained 835k model")
+for cell, d in S.items():
+    counts = [1, 2, 4, 8, 48 if cell == "HG2" else 33]
+    table = lambda m, n: d[d.method.isin(m) & (d.n_files == n)].pivot_table(index="name", columns="seed", values="rmse_settled").to_numpy()
+    scratch, pre = [table(["scratch"], n) for n in counts], {n: table(BIG, n) for n in [1, 2, 4, 8]}
+    rng = np.random.default_rng(0)
+    draws = []
+    for _ in range(4000):
+        f, s = rng.integers(0, len(scratch[0]), len(scratch[0])), rng.integers(0, 5, 5)
+        curve = [t[f][:, s].mean() if t.shape[1] == 5 else t[f].mean() for t in scratch]
+        draws.append([equal_files(pre[n][f][:, s].mean(), curve, counts) for n in pre])
+    for i, n in enumerate(pre):
+        e = equal_files(pre[n].mean(), [t.mean() for t in scratch], counts)
+        lo, hi = np.percentile(np.array(draws)[:, i], [2.5, 97.5])
+        print(f"  {cell:9s} pretrained on {n}: from scratch needs {e:.1f} ({lo:.1f} to {hi:.1f}), ratio {e / n:.1f}")
+
+# ---------------------------------------------------------------- scheduled 1-RC EKF, start and tuning (17c)
+v = pd.read_csv("results/17c_ekf_sensitivity/results.csv")
+print("\nScheduled 1-RC EKF: as scored, with the RC voltage started from earlier current, and with noise retuned as well")
+print((v.pivot_table(index=["cell", "variant"], columns="n", values="rmse") * 100).round(2).to_string())
+for n in [2, 4]:
+    show(f"HG2 big vs ekf_2rc n={n}", paired(S["HG2"], BIG, ["ekf_2rc"], n))
+
+# ---------------------------------------------------------------- long files and recharge sequences
+long = pd.read_csv("results/13_panasonic_evaluate/long.csv")
+long = long[long.method.isin(["cc", "ekf_tsched_pool", "ekf_2rc_pool", "pretrained", "scratch", "fnn", "zero_shot"])]
+print("\nPanasonic 23 and 27 hour files, all starts, against the start-of-campaign labels and aged-capacity labels (%)")
+print((long.groupby(["method", "n_files"])[["rmse_settled", "rmse_settled_aged"]].mean() * 100).round(2).to_string())
+recharge = pd.read_csv("results/06_recharging/hg2_recharge.csv")
+print("\nHG2 drive, recharge, drive sequences, all starts (%)", recharge.name.nunique(), "sequences")
+print((recharge.groupby(["condition", "method"])[["rmse", "rmse_settled"]].mean() * 100).round(2).to_string())

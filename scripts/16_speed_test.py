@@ -9,7 +9,7 @@
 #     test files as 09 scores them, against the same models in float32.
 # The Python EKF loop is slow per step because it's Python; its multiply-add count is the fair
 # comparison. Laptop CPU (Ryzen), PyTorch CPU build of the same version.
-# Run from the repo root: python scripts/16_speed_test.py
+# Run from the repo root: python scripts/16_speed_test.py (--cost for the cost table only)
 import copy
 import sys
 import time
@@ -89,9 +89,11 @@ def count_macs(module, run_fn):
     return total[0]
 
 
-def run_all(estimate):
-    return [estimate(run, int(np.argmax(clean["soc"] <= 0.8)), float(clean["soc"][int(np.argmax(clean["soc"] <= 0.8))]))
-            for clean, run in inputs]
+def run_all(estimate, start=9):
+    """Every method over whole files, from the end of the first 10 s token. Starting at 80% SoC, as
+    the accuracy scoring does, would leave the first quarter of each file out of the count for the
+    methods that begin at the start (EKF, recurrent head) but not for the others."""
+    return [estimate(run, start, float(clean["soc"][start])) for clean, run in inputs]
 
 
 def cpu_time(estimate, repeats=3):
@@ -168,6 +170,8 @@ cost["weights_kb_int8"] = cost.parameters / 1024
 cost.to_csv(OUT / "cost.csv", index=False)
 print("\nCost per estimator (one CPU thread):")
 print(cost.round(2).to_string(index=False))
+if "--cost" in sys.argv:  # skip the int8 scoring, which takes much longer
+    sys.exit()
 
 # ---------------------------------------------------------------- int8 quantization
 

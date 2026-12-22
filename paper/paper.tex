@@ -38,7 +38,7 @@
 \begin{center}
 \begin{minipage}{0.88\textwidth}
 \small
-\textbf{Abstract.} A battery management system has to estimate state of charge (SoC) from voltage, current and temperature alone. Model-based filters need a characterization campaign for every new cell, and neural estimators usually need tens of hours of labelled drive data. We test whether pretraining a learned observer on thousands of simulated cells cuts the real data a new cell needs. The observer keeps coulomb counting and the cell's open-circuit voltage (OCV) curve, and a network adds a bounded correction every 10\,s. We pretrain it on 2000 randomized PyBaMM cells, fine-tune on 1, 2, 4 or 8 real drive files, and score it on two public cells (LG HG2 and Panasonic 18650PF) with a held-out temperature and a drive cycle the simulator never produces, starts up to 20 percentage points wrong, and realistic sensor errors. With one or two real files, the pretrained 835k-parameter model has a half to a third of the error of the same model trained only on real data, on both cells and across three pretraining seeds. Against an extended Kalman filter (EKF) given the same files and a C/20 OCV test, it is level at 2 to 4 files and ahead at 8 (1.27\% against 2.00\% RMSE after the first 20 minutes on HG2, 1.95\% against 3.88\% on Panasonic). A 19k-parameter recurrent model pretrained the same way has the lowest one-file error we measured (2.36\% and 4.52\%, three pretraining seeds), though on Panasonic its lead over the EKF is not significant. With a fixed number of pretraining steps, fine-tuned error stops improving beyond about 2000 simulated cells (one seed each above that), and the large model costs about 1000 times the EKF's arithmetic. On the second cell, two of three pre-registered criteria failed with the first pretraining run (200 cells); the stronger results above were found afterwards. Simulation pretraining substantially reduces the data cost of learned estimators. It does not remove the OCV test, and it beats careful model-based filtering only modestly.
+\textbf{Abstract.} A battery management system has to estimate state of charge (SoC) from voltage, current and temperature, and neural estimators usually need tens of hours of labelled drive data from each new cell. We test whether pretraining on simulated cells reduces that. Our observer keeps coulomb counting and the cell's open-circuit voltage (OCV) curve, and a network adds a small bounded correction every 10\,s. We pretrain it on 2000 randomized simulated cells, fine-tune it on 1 to 8 real drive files, and test it on two public cells with wrong starting values and sensor errors. For the same error, training from scratch needs about 2.5 to 5 times as many real files. Against an extended Kalman filter fitted on the same files, the pretrained model is level at 2 to 4 files and ahead at 8 (1.27\% against 2.00\% RMSE on one cell, 1.95\% against 3.88\% on the other), at about 1000 times the arithmetic. A 19k-parameter version has the lowest one-file error we measured, though on one cell its lead over the filter is not significant. From a known start, the pretrained model does not beat plain coulomb counting over these one-hour tests. Two of three pre-registered criteria failed on the second cell with our first pretraining run; the stronger results came later. The method still needs the OCV test.
 \end{minipage}
 \end{center}
 \vspace{1.0em}
@@ -123,7 +123,7 @@ Each simulated cell is a randomized copy of PyBaMM's Chen2020 NMC811 parameter s
 
 \textbf{Cells.} The LG HG2 (3\,Ah, NMC) and Panasonic 18650PF (2.9\,Ah, NCA) datasets from Kollmeyer's lab \cite{hg2data,panadata} hold drive cycles at six ambient temperatures from $-20$ to 40\,\textdegree C (HG2) and five from $-20$ to 25\,\textdegree C (Panasonic). The test set was fixed before any result: every 0\,\textdegree C file plus US06 at the other temperatures, 16 files on HG2 and 13 on Panasonic. The other 48 and 33 files (a median of 2 hours each, 96 and 81 hours in all) form the pool. From it we draw 1, 2, 4 or 8 training files (the budget), five random times per budget (the draws).
 
-\textbf{Conditions.} Every test file gets production-like sensor errors held fixed over the file: current gain $\pm$1\%, current offset up to 20\,mA per Ah, 2\,mV voltage noise with 1\,mV rounding, a $\pm$2\,\textdegree C temperature offset and a $\pm$5\% capacity error. Estimation starts where the true SoC first reaches 80\% (so a start 20 points high does not exceed 100\%), from the true value and from starts 20 points high and low. Earlier data in the file is available as history: the 835k model's attention reaches back into it and the temperature-scheduled EKFs (Section~\ref{sec:baselines}) start their RC voltages from the earlier current, while the 19k model, which has only the GRU head, starts from zero. Every method sees identical corrupted inputs.
+\textbf{Conditions.} Every test file gets production-like sensor errors held fixed over the file: current gain $\pm$1\%, current offset up to 20\,mA per Ah, 2\,mV voltage noise with 1\,mV rounding, a $\pm$2\,\textdegree C temperature offset and a $\pm$5\% capacity error. Estimation starts where the true SoC first reaches 80\% (so a start 20 points high does not exceed 100\%), from the true value and from starts 20 points high and low. Earlier data in the file is available as history: the 835k model's attention reaches back into it and the 2-RC EKF (Section~\ref{sec:baselines}) starts its RC voltages from the earlier current, while the scheduled 1-RC EKF starts its RC voltage from zero and the 19k model, which has only the GRU head, starts its hidden state from zero. Every method sees identical corrupted inputs.
 
 \textbf{Metric.} The headline number is SoC root-mean-square error (RMSE) after the first 20 minutes, averaged over the three starts and five draws. Skipping the first 20 minutes stops a method from being charged for the starting error it was handed, and leaves a median of about an hour per test file. We report the first 20 minutes separately. Intervals in the text are 95\% paired bootstraps that resample test files and file draws, with pretraining seeds averaged first.
 
@@ -132,7 +132,7 @@ Each simulated cell is a randomized copy of PyBaMM's Chen2020 NMC811 parameter s
 \subsection{Baselines}
 \label{sec:baselines}
 
-\textbf{EKFs.} We scored four, all with a current-bias state: a fixed-circuit 1-RC filter, a 1-RC filter whose circuit and OCV table follow measured cell temperature, a variant keyed on mean cell temperature with a fitted activation energy, and a 2-RC filter (slow-branch time constant 60 to 3000\,s) scheduled like the second. The second and fourth are the scheduled EKFs. The fixed-circuit and activation-energy filters were never the best and are not tabulated. Circuits are fitted on the same drawn files the networks see, without the injected sensor errors. Noise settings are grid-searched once per cell on the headline metric, using two profiles from the whole pool (UDDS and a mixed cycle on each cell), more data than the drawn files. We report whichever scheduled filter (1-RC or 2-RC) is better for each cell and budget. Both choices, the extra tuning data and the per-budget pick made on test results, favour the EKF.
+\textbf{EKFs.} We scored four, all with a current-bias state: a fixed-circuit 1-RC filter, a 1-RC filter whose circuit and OCV table follow measured cell temperature, a variant keyed on mean cell temperature with a fitted activation energy, and a 2-RC filter (slow-branch time constant 60 to 3000\,s) scheduled like the second. The second and fourth are the scheduled EKFs. The fixed-circuit and activation-energy filters were never the best and are not tabulated. Circuits are fitted on the same drawn files the networks see, without the injected sensor errors. Noise settings are grid-searched once per cell, using two profiles from the whole pool (UDDS and a mixed cycle on each cell), more data than the drawn files. The 2-RC and activation-energy filters are tuned on the headline metric. The scheduled 1-RC filter uses the settings tuned for the fixed-circuit one, on whole-run RMSE from starts 20 points off; Section~\ref{sec:curve} tests how much that and its RC start matter. We report whichever scheduled filter (1-RC or 2-RC) is better for each cell and budget. Both choices, the extra tuning data and the per-budget pick made on test results, favour the EKF.
 
 \textbf{FNN.} The feedforward network published with HG2 \cite{vidal2020}, trained on the same draws with the same sensor-error model. It needs no starting SoC.
 
@@ -179,12 +179,19 @@ Cell & Real files & Coulomb count & Best EKF & FNN \cite{vidal2020} & Scratch, 8
 \end{table*}
 
 \subsection{Learning curve}
+\label{sec:curve}
 
 Figure~\ref{fig:curves} and Table~\ref{tab:main} carry the main result. Differences below are the first-named method minus the second, in points, with 95\% intervals; negative means the first is better.
 
 \textbf{Pretraining against real data alone.} With one file, the pretrained 835k model has a third to a half of the from-scratch error: $-5.78$ ($-10.36$ to $-2.78$) on HG2 and $-7.10$ ($-11.85$ to $-4.03$) on Panasonic. The gap narrows with more data but is still clear at 8 files ($-0.63$, $-0.95$ to $-0.35$; $-1.44$, $-2.42$ to $-0.73$). The pretrained model also has a lower error than the published FNN at every budget on both cells, with intervals clear of zero at every HG2 budget and at 2 and 8 Panasonic files. With every pool file the benefit shrinks to $-0.26$ on HG2 ($-0.43$ to $-0.10$) and disappears on Panasonic ($+0.20$, $-0.24$ to $0.70$). On HG2, one file of fine-tuning does not improve on the zero-shot model (3.36\% against 3.11\%), so there the one-file gain over scratch comes from pretraining alone; on Panasonic one file cuts zero-shot error from 10.93\% to 7.21\%.
 
+\textbf{How much real data it saves.} Table~\ref{tab:equal} reads the from-scratch curve at each pretrained error. Matching the 835k model pretrained and fine-tuned on one file takes 4.0 files from scratch on HG2 and 2.4 on Panasonic, and across all budgets the saving is a factor of 2.4 to 5.2. The intervals are wide, and at 4 and 8 files the estimate rests on interpolating between 8 files and the whole pool. One or two files do not replace the whole pool: one HG2 file with pretraining gives 3.36\%, all 48 without it give 1.15\%.
+
 \textbf{Against a tuned EKF.} With one HG2 file the pretrained model's lead over the scheduled EKF ($-4.13$, $-13.27$ to $0.72$) rests on one draw where the EKF's circuit fit failed (24.4\%); in the other four draws the EKF scored 2.5 to 3.8\% and the two are level (3.28 against 3.37\% for the pretrained model). At 2 and 4 HG2 files the two are level ($+0.38$, $-0.54$ to 1.26; $-0.44$, $-1.06$ to 0.20), and on Panasonic the 2-RC EKF is level with the pretrained model at 1 to 4 files ($+0.93$, $-1.04$ to $3.58$ at one file). At 8 files the pretrained model is ahead on both cells: $-0.73$ ($-1.34$ to $-0.19$) on HG2 and $-1.92$ ($-4.31$ to $-0.59$) on Panasonic. The fixed-circuit EKF common in neural-network papers is far weaker (3.35\% at 2 HG2 files, 6.81\% at 8 Panasonic files).
+
+The 1-RC filter's HG2 scores depend on how its RC voltage starts. Started from the earlier current, as the 2-RC filter is, it scores 9.66, 3.82, 2.96 and 2.58\% at 1 to 8 HG2 files instead of 7.49, 2.17, 1.89 and 2.36\%, and retuning its noise on the headline metric does not recover the difference (9.50, 3.77, 2.97 and 2.59\%). On Panasonic the same change helps at 2 and 4 files (4.33 and 3.53\%) and hurts at 1 and 8, and the 2-RC filter stays ahead at every budget. We keep the better HG2 version in Table~\ref{tab:main}. With the other start, the best HG2 EKF at 2 and 4 files would be the 2-RC filter (2.99 and 2.36\%), and the pretrained 835k model would still be level with it ($-0.44$, $-1.62$ to 0.66; $-0.90$, $-2.08$ to 0.03).
+
+\textbf{When the start is known.} The headline metric averages over starts, two of three of them 20 points wrong, which is why coulomb counting scores nearly 14\% in Table~\ref{tab:main}. Table~\ref{tab:truestart} scores the true start alone. Coulomb counting then drifts to only 1.37\% on HG2 and 1.12\% on Panasonic over these test files, a median of about an hour each, even with the current and capacity errors. At 8 files the pretrained 835k model is level with it on HG2 ($-0.10$, $-0.66$ to 0.40) and worse on Panasonic ($+0.82$, 0.05 to 1.67), and at one file every estimator is worse than it on both cells. The estimators here are therefore worth having because a BMS cannot count on a correct start, and because a coulomb count's error grows with time, not because they beat it over an hour from a known one.
 
 \textbf{Why the EKFs get worse at 8 files.} From 4 to 8 files the 1-RC filter gets worse on HG2 and the 2-RC filter on Panasonic. About two thirds of that loss is on the two cold US06 test files ($-20$ and $-10$\,\textdegree C) per cell, where that filter's error rises from 3.4 to 5.9\% on HG2 and from 4.8 to 8.4\% on Panasonic; the other files lose 0.2 to 0.3 points. At 8 files every draw holds a cold drive file, so these test files always get a circuit fitted directly at their temperature on gentler cold cycles. Those circuits fit the test voltage no worse than at smaller budgets (an RMS voltage error of 140\,mV on HG2 at 8 files, the best of any budget). Splitting each filter's error, from the true start, into the part from integrating current and the part from voltage corrections shows why. Integrating the current contributes at most 1.8 points on these files, nearly the same at every budget; the rest comes from voltage corrections, so what matters is the shape of the circuit's voltage residual at the true SoC, not its size. On HG2 the circuits fitted on the other $-20$\,\textdegree C drives (mixed cycles, LA92, UDDS, HWFET) under-predict the sag under US06 load: the residual falls by 41 to 62\,m$\Omega$ times the current. The filter reads the extra sag as missing charge and, at 8 files, ends low on all five $-20$\,\textdegree C runs, by 4.6 to 8.9 points. Drawing one to five $-20$\,\textdegree C files makes no difference, so it is a mismatch between drive types rather than fitting noise. Fitting the residual as a slope against current (its load part) plus an offset (its zero-current part) explains about half the spread in the signed error across HG2's US06 runs. On Panasonic the same two parts explain 92\% of it on the cold files, mostly through the offset. There the 8-file loss is mostly one draw whose $-20$\,\textdegree C circuit leaves a 0.22\,V offset and puts the filter 27 points high; without it the cold files score 5.8\% against 4.7\% at 4 files (true start only). We have not traced that offset; the circuit's slow branch and the single 25\,\textdegree C OCV table are candidates. From 4 to 8 files the pretrained 835k model improves on the same files (2.9 to 1.3\%, 4.8 to 2.1\%), and without them it still leads the best EKF at 8 files by 0.5 and 1.1 points.
 
@@ -193,6 +200,43 @@ Figure~\ref{fig:curves} and Table~\ref{tab:main} carry the main result. Differen
 \textbf{The first 20 minutes.} Table~\ref{tab:start} scores the part of each run the headline metric skips. From a start 20 points off, the pretrained observers cut the first 20 minutes' error to 4 to 7 points, below the best EKF in every case. The FNN, which ignores the starting value, does better still at 8 files. After the 20 minutes the pretrained models carry no measurable starting error: their error from starts 20 points off is within 0.2 points of their error from the true start at every budget, while the scheduled EKFs keep up to 1.1 points more from a wrong start. In the file of Fig.~\ref{fig:trace} the pretrained models clear the starting error in about five minutes, faster than typical.
 
 \textbf{Sensor errors.} With every sensor error halved or doubled, the pretrained models moved by at most 0.14 points (835k) and 0.30 (19k) at 1 and 8 files on both cells, and the 835k model trained from scratch by 0.25, so the robustness comes from the observer and its noisy training more than from pretraining. The best EKF lost up to 0.61 points at 8 files and the FNN up to 0.47. In a separate test, a $\pm$5\,mV voltage offset, absent from training, moved the 8-file error of the 835k model by at most 0.16 points, the 19k model by 0.19, the best EKF by 0.26 and the other scheduled EKF by 0.30. On these sloped OCV curves 5\,mV is a small offset; on LFP it would not be.
+
+\textbf{Longer runs.} The Panasonic pre-registration also set a secondary test, with no pass mark, on two continuous files of 23 and 27 hours with pauses and charges between drives. Over the three starts the 2-RC EKF scores 3.06\%, the scheduled 1-RC EKF 3.51\%, the pretrained 835k model 3.77\% with 8 files and 3.33\% with all 33, from scratch 4.51 and 4.42\%, the FNN 5.02\% with either, and coulomb counting 23.9\%. The cell had lost capacity by then. Against labels that use an estimate of the aged capacity (2.58\,Ah instead of 2.997), the EKFs score 2.91 and 3.33\% and the pretrained model 5.29 and 4.92\%, so here the EKFs are ahead. Three things qualify this. The EKFs are fitted on all 33 pool files, the pretrained model uses the first 200-cell backbone, and the 2-RC filter was added after the drive-file scoring. The 2000-cell models have not been run on these files. A second test joins the end of an HG2 test drive, the recharge that followed and the start of the next drive (14 sequences of about 5 hours). There two 200-cell backbones, one pretrained with charging data and one without, score 2.2\% RMSE over the whole run with no real files, against 2.9\% for the scheduled 1-RC EKF fitted on the whole pool.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Real files the 835k model needs from scratch to match its pretrained error at each budget, interpolated on log axes along the from-scratch column of Table~\ref{tab:main} (95\% bootstrap over test files and draws, capped at the pool size).}
+\label{tab:equal}
+\begin{tabular}{lcc}
+\toprule
+Pretrained on & LG HG2 & Panasonic \\
+\midrule
+1 file & 4.0 (3.1 to 5.4) & 2.4 (1.6 to 3.9) \\
+2 files & 5.6 (3.4 to 8.6) & 6.9 (4.1 to 12.4) \\
+4 files & 20.7 (7.1 to 48) & 12.5 (6.6 to 21.6) \\
+8 files & 33.7 (22.1 to 48) & 24.0 (15.6 to 33) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\caption{SoC RMSE after 20 minutes (\%) from the true start only, corrupted inputs. Pretrained rows average three pretraining seeds. The best EKF is the one named in Table~\ref{tab:main}. Coulomb counting uses no files.}
+\label{tab:truestart}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{LG HG2} & \multicolumn{2}{c}{Panasonic} \\
+Real files & 1 & 8 & 1 & 8 \\
+\midrule
+Coulomb counting & \multicolumn{2}{c}{1.37} & \multicolumn{2}{c}{1.12} \\
+Pretrained, 835k & 3.36 & 1.27 & 7.19 & 1.95 \\
+Pretrained, 19k & 2.36 & 1.74 & 4.57 & 3.22 \\
+Best EKF & 7.40 & 1.92 & 6.20 & 3.71 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{table}[t]
 \centering
@@ -268,35 +312,35 @@ Panasonic was locked as a second test before any model ran on it, because the HG
 \begin{table}[t]
 \centering
 \small
-\caption{Compute cost. MAC/s is multiply-adds per second of data with the transformer's attention cache kept between steps; recomputing the 10-minute window each step would cost the 835k model 4.9M MAC/s. CPU time is per hour of data on one laptop thread (the EKF is a Python loop).}
+\caption{Compute cost. MAC/s is multiply-adds per second of data, counted over whole files, with the transformer's attention cache kept between steps; recomputing the 10-minute window each step would cost the 835k model 4.9M MAC/s. CPU time is per hour of data on one laptop thread (the EKF is a Python loop).}
 \label{tab:cost}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 Method & Params & MAC/s & Weights & CPU ms/h \\
 \midrule
-Coulomb counting & 0 & 1 & 0 & 0.03 \\
-EKF, 1-RC & 7 & 88 & $<$1\,kB & 53 \\
-FNN \cite{vidal2020} & 3.5k & 3.4k & 14\,kB & 4 \\
-19k model & 19k & 1.4k & 76\,kB & 68 \\
-835k model & 835k & 87.6k & 3.3\,MB & 322 \\
+Coulomb counting & 0 & 1 & 0 & 0.02 \\
+EKF, 1-RC & 7 & 88 & $<$1\,kB & 51 \\
+FNN \cite{vidal2020} & 3.5k & 3.4k & 14\,kB & 2 \\
+19k model & 19k & 1.9k & 76\,kB & 81 \\
+835k model & 835k & 88.6k & 3.3\,MB & 236 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The 835k model needs about 1000 times the EKF's arithmetic and 3.3\,MB of float32 weights (Table~\ref{tab:cost}). Its arithmetic is a small load for an automotive microcontroller, but its weights are large for mid-range BMS chips; int8 storage would be 0.8\,MB, but we have not checked int8 accuracy. The 19k model needs 16 times the EKF's arithmetic and 76\,kB.
+The 835k model needs about 1000 times the EKF's arithmetic and 3.3\,MB of float32 weights (Table~\ref{tab:cost}). Its arithmetic is a small load for an automotive microcontroller, but its weights are large for mid-range BMS chips; int8 storage would be 0.8\,MB, but we have not checked int8 accuracy. The 19k model needs 21 times the EKF's arithmetic and 76\,kB.
 
 \section{Discussion}
 \label{sec:limits}
 
 \textbf{Does it work?} For the problem it targets, yes. Pretraining on simulated cells makes a learned observer usable with one or two real drive files, where the same network trained only on real data has two to three times the error. That holds on two cells of different chemistry and three pretraining seeds, and a one-seed check suggests it does not need the simulator matched to the test cell, though the pre-registered second-cell results were weaker than this summary suggests, and the stronger evidence came after them.
 
-\textbf{Is it better than what a BMS runs today?} Only modestly. Given the same files and the same OCV test, a carefully built EKF ties the pretrained model at 2 to 4 files. The learned observer wins at 8 files by 0.7 to 1.9 points. With one file, where an EKF's circuit fit is fragile, the small model wins on HG2 (by 1.2 points even without the EKF's failed draw) and leads within the noise on Panasonic. A fair baseline changes the story from ``learned beats physics'' to ``learned matches physics with little data and edges ahead with more''.
+\textbf{Is it better than what a BMS runs today?} Only modestly. Given the same files and the same OCV test, a carefully built EKF ties the pretrained model at 2 to 4 files. The learned observer wins at 8 files by 0.7 to 1.9 points. On the two day-long Panasonic files, an EKF fitted on the whole pool is ahead of the older pretrained model we ran there. With one file, where an EKF's circuit fit is fragile, the small model wins on HG2 (by 1.2 points even without the EKF's failed draw) and leads within the noise on Panasonic. A fair baseline changes the story from ``learned beats physics'' to ``learned matches physics with little data and edges ahead with more''.
 
 \textbf{Does it solve the underlying problems?} Partly.
 \begin{itemize}
-\item \emph{Data cost of learned estimators:} substantially reduced. One or two files of about two hours replace the tens of hours earlier learned estimators train on, though reaching 1.3 to 2\% still takes four files on HG2 and eight on Panasonic (some 8 to 16 hours).
+\item \emph{Data cost of learned estimators:} reduced by a factor of about 2.5 to 5 at equal error (Table~\ref{tab:equal}). Reaching 1.3 to 2\% still takes four files on HG2 and eight on Panasonic (some 8 to 16 hours).
 \item \emph{Characterization cost of model-based filters:} not solved. The observer still needs the cell's C/20 OCV curve, the same slow test an EKF needs. It removes the circuit fitting and noise tuning, not the lab work underneath.
-\item \emph{Wrong starts and sensor errors:} partly addressed. The coulomb-count structure and bounded correction keep the estimate from jumping, and from 20-point starts the first 20 minutes' error is 4 to 7 points, below the EKF's at one file. Doubled sensor errors and, separately, a voltage offset cost the 835k model under 0.2 points. Starts beyond 20 points, multi-day drift and real sensor faults are untested, and there is no stability proof.
+\item \emph{Wrong starts and sensor errors:} partly addressed. The coulomb-count structure and bounded correction keep the estimate from jumping, and from 20-point starts the first 20 minutes' error is 4 to 7 points, below the EKF's at one file. Doubled sensor errors and, separately, a voltage offset cost the 835k model under 0.2 points. From a known start they do not beat coulomb counting over an hour. Starts beyond 20 points, runs longer than 27 hours and real sensor faults are untested, the 2000-cell models have not been run on the day-long files, and there is no stability proof.
 \item \emph{New chemistries:} not solved without real data. Zero-shot transfer from the NMC simulator to the NCA cell fails, though one or two real NCA files recover much of it.
 \end{itemize}
 
@@ -306,7 +350,7 @@ The 835k model needs about 1000 times the EKF's arithmetic and 3.3\,MB of float3
 
 \section{Conclusion}
 
-Pretraining on 2000 randomized simulated cells cuts the real data a learned SoC observer needs from tens of hours to one or two drive files, on two public cells under wrong starts and sensor errors. Against a tuned EKF that uses the same files and OCV test, it ties at small budgets and wins modestly at eight files, and a 19k-parameter version has the lowest single-file error we measured on both cells. The method is most useful where a learned estimator is wanted and real data is scarce. It does not replace the OCV test, and it does not transfer across chemistries without real data. Code, configurations and every scored result are released with this report at \url{https://github.com/Jdipietro3/pretrained-soc-observer}.
+Pretraining on 2000 randomized simulated cells cuts the real drive data a learned SoC observer needs for a given error by a factor of about 2.5 to 5, on two public cells under wrong starts and sensor errors. With one or two files it has a third to a half of the error of the same model trained from scratch. Against a tuned EKF that uses the same files and OCV test, it ties at small budgets and wins modestly at eight files, and a 19k-parameter version has the lowest single-file error we measured on both cells. The method is most useful where a learned estimator is wanted and real data is scarce. It does not replace the OCV test, it does not transfer across chemistries without real data, and over an hour from a known start it does not beat coulomb counting. Code, configurations and every scored result are released with this report at \url{https://github.com/Jdipietro3/pretrained-soc-observer}.
 
 \footnotesize
 \begin{thebibliography}{99}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}

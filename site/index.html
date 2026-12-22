@@ -124,7 +124,7 @@
 
 <section class="wrap" aria-labelledby="end-h">
   <h2 id="end-h">Conclusion</h2>
-  <p>Pretraining on 2,000 simulated cells cuts the real data a learned observer needs from tens of hours to one or two drives. That held on two cells of different chemistry, with wrong starting charges and sensor errors.</p>
+  <p>Pretraining on 2,000 simulated cells cuts the real drive data a learned observer needs by a factor of about 2.5 to 5 for the same error. That held on two cells of different chemistry, with wrong starting charges and sensor errors.</p>
   <div class="points">
     <p><strong>It needs far less real data.</strong> With one or two real drives, the fine-tuned networks have about a third to a half of the error of the same networks trained on those drives alone.</p>
     <p><strong>It beats the calibrated filter at eight drives.</strong> The fine-tuned 835k network scores 1.27% against 2.00% on the LG cell, and 1.95% against 3.88% on the Panasonic.</p>
@@ -141,6 +141,7 @@
     <p><strong>The planned test on the second cell was mixed.</strong> I wrote down three criteria for the Panasonic before running anything on it. The first network, pretrained on 200 simulated cells and then fine-tuned, passed one and failed two. The stronger Panasonic numbers on this page came afterwards.</p>
     <p><strong>It still needs a slow lab test.</strong> The network and the filter both use the cell's resting-voltage curve, which takes days to measure at each temperature.</p>
     <p><strong>A new chemistry still needs real data.</strong> Without fine-tuning, the pretrained networks are 8.8% to 10.9% off on the Panasonic.</p>
+    <p><strong>From a known start, counting current is hard to beat.</strong> With the right starting charge, counting alone is 1.4% off on the LG and 1.1% off on the Panasonic over these roughly one-hour tests. The fine-tuned 835k network at eight drives scores 1.3% and 2.0%. The networks earn their place when the start is wrong.</p>
     <p><strong>The large network is expensive.</strong> The 835k network needs about 1,000 times the filter's arithmetic and 3.3 MB of weights.</p>
     <p><strong>The test sets are small.</strong> There are 16 LG drives, 11 of them at 0&nbsp;°C, and 13 Panasonic drives. Some side experiments in the paper also rest on a single pretraining run.</p>
   </div>

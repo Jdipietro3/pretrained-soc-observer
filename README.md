@@ -49,7 +49,7 @@ Every script runs from the repo root with no arguments (`python scripts/<name>.p
 | `09`, `13` | score every method on the HG2 and Panasonic test files |
 | `10`, `14`, `15` | summaries |
 | `16` | CPU speed test |
-| `17`, `17b` | EKF diagnosis |
+| `17`, `17b`, `17c` | EKF diagnosis, and how much the 1-RC filter's start and tuning matter |
 
 Then `python paper/check_numbers.py` and `python paper/make_figures.py`. Each script's header says what it does and why. `scripts/run_queue.ps1` reruns scripts that crash, which the unofficial ROCm build for the RX 6700S sometimes does.
 
