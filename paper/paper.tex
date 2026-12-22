@@ -147,7 +147,7 @@ A pretrained model is called a backbone; scored before any fine-tuning, it is ze
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_curves.pdf}
-\caption{SoC RMSE after the first 20 minutes against the number of real drive files, on corrupted inputs with starts at the true value and $\pm$20 points. Both axes are logarithmic. Both pretrained lines average three pretraining seeds (2000 cells). Bars are 95\% bootstrap intervals over test files, with the five draws averaged; the paired intervals in the text also resample draws. EKFs (grey, dashed and dotted lines) use circuits fitted on the same files.}
+\caption{SoC RMSE after the first 20 minutes against the number of real drive files, on corrupted inputs with starts at the true value and $\pm$20 points. Both axes are logarithmic, except that 0 files has its own slot left of the axis break. The points there are the pretrained models before fine-tuning, which have seen no real drives but still use the cell's OCV table; every other method needs at least one file. Both pretrained lines average three pretraining seeds (2000 cells). Bars are 95\% bootstrap intervals over test files, with the five draws averaged; the paired intervals in the text also resample draws. EKFs (grey, dashed and dotted lines) use circuits fitted on the same files.}
 \label{fig:curves}
 \end{figure*}
 

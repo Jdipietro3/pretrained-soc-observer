@@ -75,6 +75,17 @@ curve = pd.DataFrame(curve)
 curve.to_csv(OUT / "curve.csv", index=False)
 print(curve.pivot_table(index=["cell", "n_files"], columns="method", values="mean").round(2))
 
+# the pretrained models before any fine-tuning. Kept out of curve.csv, which site/make_site_data.py
+# reads and adds its own zero-file rows to.
+ZERO_SHOT = {"pretrained": ["zero_shot_large", "zero_shot_large_s1", "zero_shot_large_s2"],
+             "gru_head": ["zero_shot_gru_head", "zero_shot_gru_head_s1", "zero_shot_gru_head_s2"]}
+zero = {}
+for cell, d in scores.items():
+    for key, methods in ZERO_SHOT.items():
+        assert set(methods) <= set(d.method), (cell, key)
+        zero[cell, key] = mean_ci(rows(d, methods, -1))
+        print(f"{cell} {key} with no real files: {zero[cell, key][0]:.2f} ({zero[cell, key][1]:.2f} to {zero[cell, key][2]:.2f})")
+
 # ---------------------------------------------------------------- figure: learning curves
 
 fig, axes = plt.subplots(1, 2, figsize=(PAGE_W, 2.45), sharey=False)
@@ -86,7 +97,18 @@ for ax, cell in zip(axes, ["HG2", "Panasonic"]):
         ax.errorbar(x, c["mean"], yerr=[c["mean"] - c.lo, c.hi - c["mean"]], color=st["color"], marker=st["marker"],
                     ls=st["ls"], lw=1.4, ms=4.5, capsize=0, elinewidth=0.7, label=st["label"],
                     mfc="white" if key.startswith("ekf") else st["color"], mew=1.0)
-    ax.set_xticks(range(4), ["1", "2", "4", "8"])
+        if (cell, key) in zero:  # a slot of its own left of 1, since a log axis has no zero
+            m, lo, hi = zero[cell, key]
+            x0 = -1 + offsets[key]
+            ax.errorbar([x0], [m], yerr=[[m - lo], [hi - m]], color=st["color"], marker=st["marker"], ls="none",
+                        ms=4.5, capsize=0, elinewidth=0.7, mew=1.0)
+            ax.plot([x0, x.iloc[0]], [m, c["mean"].iloc[0]], color=st["color"], ls=(0, (3, 2)), lw=1.0)
+    ax.set_xticks(range(-1, 4), ["0", "1", "2", "4", "8"])
+    ax.set_xlim(-1.35, 3.3)
+    at_axis = dict(transform=ax.get_xaxis_transform(), clip_on=False)
+    ax.plot([-0.56, -0.44], [0, 0], color="white", lw=2.5, zorder=9, **at_axis)  # the break in the axis
+    for x_break in [-0.56, -0.44]:
+        ax.plot([x_break - 0.04, x_break + 0.04], [-0.025, 0.025], color="#666666", lw=0.7, zorder=10, **at_axis)
     ax.set_xlabel("Real drive files used for fitting or fine-tuning")
     ax.set_yscale("log")
     ax.set_yticks([1, 2, 4, 8, 16], ["1", "2", "4", "8", "16"])
