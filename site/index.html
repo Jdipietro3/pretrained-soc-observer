@@ -127,7 +127,7 @@
   <p>Pretraining on 2,000 simulated cells cuts the real drive data a learned observer needs by a factor of about 2.5 to 5 for the same error. That held on two cells of different chemistry, with wrong starting charges and sensor errors.</p>
   <div class="points">
     <p><strong>It needs far less real data.</strong> With one or two real drives, the fine-tuned networks have about a third to a half of the error of the same networks trained on those drives alone.</p>
-    <p><strong>It beats the calibrated filter at eight drives.</strong> The fine-tuned 835k network scores 1.27% against 2.00% on the LG cell, and 1.95% against 3.88% on the Panasonic.</p>
+    <p><strong>It's modestly ahead of the calibrated filter at eight drives.</strong> The fine-tuned 835k network scores 1.27% against 2.00% on the LG cell, and 1.95% against 3.88% on the Panasonic. Without the two cold, aggressive drives per cell, the lead shrinks to 0.5 and 1.1 points, and on the LG it's within the noise.</p>
     <p><strong>A small network is enough with one drive.</strong> The fine-tuned 19k network has the lowest one-drive error on both cells, 2.36% and 4.52%, and takes up 76 kB. On the Panasonic, its lead over the filter is within the noise.</p>
     <p><strong>It recovers from a wrong start.</strong> After the first 20 minutes, starting 20 points off changes the fine-tuned networks' error by at most 0.2 points. For the calibrated filter, it adds up to 0.5.</p>
   </div>
